@@ -4,6 +4,16 @@ All notable changes to cl-datalog are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `evaluate`, which finds all that follows from a program and some facts, by semi-naive or
+  naive evaluation, with limits on steps, facts, rounds and time.
+- `model`, what it returns, with readers and `map-facts`.
+- The condition `limit-exceeded`.
+- A script that times both strategies, which CI runs on every Lisp.
+
 ## [0.0.3] - 2026-12-26
 
 ### Added

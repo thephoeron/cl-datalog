@@ -43,3 +43,11 @@ a value. The readers give the rule and a list of those variables.
 
 An object was used as a constant, and [`term-key`](rules.md#term-key) has no method for it.
 The reader gives the object.
+
+### limit-exceeded, limit-exceeded-kind, limit-exceeded-limit, limit-exceeded-reached
+
+**Kind:** condition type and its readers. **Precedence:** `limit-exceeded`,
+`datalog-error`, `error`, `serious-condition`, `condition`, `t`.
+
+An evaluation took more than was allowed. The readers give what there was too much of
+(`:steps`, `:facts`, `:rounds` or `:seconds`), the limit, and how far it got.

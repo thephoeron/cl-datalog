@@ -72,6 +72,13 @@ jobs:
         if: matrix.lisp == 'sbcl'
         run: run-lisp tests/tools/check-docs.lisp
 
+      - name: Time the two strategies
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          run-lisp tests/tools/timings.lisp 2>&1 | tee timings.log
+          grep -a '^|' timings.log >> "$GITHUB_STEP_SUMMARY"
+
       - name: Summarize
         if: always()
         run: |
