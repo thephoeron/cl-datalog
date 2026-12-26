@@ -4,6 +4,19 @@ All notable changes to cl-datalog are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-26
+
+### Added
+
+- `update`, which gives a new model when some of the facts given have changed, without starting
+  again.
+- Relations with a lattice, which keep one value for each key: the clause `:lattice` of
+  `program`, the argument `:lattices` of `make-program`, `program-lattices`, and the class
+  `lattice` with `make-lattice`, `lattice-join` and `lattice-finite-height-p`.
+- The condition `unbounded-lattice`, for a lattice that isn't said to have finite height where no
+  limit is given.
+- The system `cl-datalog/lattices`, whose `lattice-of` takes a lattice from hyperlattices.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added
