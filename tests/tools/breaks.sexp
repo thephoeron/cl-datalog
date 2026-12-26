@@ -362,14 +362,8 @@
   "(progn full '())"
   "ask-agrees-with-every-element" "ask-agrees-in-chains-of-negations")
  ("what an incomplete relation depends on isn't complete"
-  "src/ask" "(loop for key being the hash-keys of reached
-                append (loop for rule in (gethash key table)
-                             append (loop for element in (rule-body rule)
-                                          when (%looks-at-absence-p element)"
-  "(loop for key being the hash-keys of reached
-                append (loop for rule in (gethash key table)
-                             append (loop for element in (last (rule-body rule))
-                                          when (%looks-at-absence-p element)"
+  "src/ask" "(mapcar #'%relation-key (%complete-atoms rule lattices))"
+  "(mapcar #'%relation-key (rest (%complete-atoms rule lattices)))"
   "ask-agrees-with-every-element" "ask-agrees-in-chains-of-negations")
  ("facts given for a relation with rules are forgotten"
   "src/ask" "(push (make-rule instead (list wanted given)) rules)" "(list wanted instead)"
@@ -381,8 +375,8 @@
   "src/ask" "(key (cons (%relation-key atom) flags))" "(key (list (%relation-key atom)))"
   "asking-in-several-ways")
  ("an argument counts as known before its atom has matched"
-  "src/ask" "(funcall direct atom (%known-flags atom bound))"
-  "(funcall direct atom (%known-flags atom (append (%names-in atom) bound)))"
+  "src/ask" "(funcall direct atom (%known-flags atom bound lattices))"
+  "(funcall direct atom (%known-flags atom (append (%names-in atom) bound) lattices))"
   "ask-agrees-with-answers")
  ("a rule finds what nobody wants"
   "src/ask" "(matched (list wanted)) (rules '())" "(matched '()) (rules '())"
