@@ -68,6 +68,11 @@
    #:make-program
    #:combine-programs
    #:program-rules
+   #:program-lattices
+   #:lattice
+   #:make-lattice
+   #:lattice-join
+   #:lattice-finite-height-p
    ;; Models
    #:model
    #:evaluate
@@ -82,6 +87,7 @@
    #:map-matches
    #:ask
    #:explain
+   #:update
    #:proof
    #:proof-fact
    #:proof-tag
@@ -90,6 +96,8 @@
    #:proof-premises
    #:unexplained-fact
    #:unexplained-fact-fact
+   #:unbounded-lattice
+   #:unbounded-lattice-relation
    ;; Steps
    #:step-counter
    #:make-step-counter

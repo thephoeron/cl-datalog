@@ -26,18 +26,19 @@
   "True if ELEMENT of a body depends on what isn't in a relation too."
   (typep element '(or negation aggregate)))
 
-(defun %dependencies (rules)
+(defun %dependencies (rules lattices)
   "A table from the key of each relation that RULES add to, to a list of conses: the key of another
-such relation that it depends on, and whether it depends on what isn't in that."
+such relation that it depends on, and whether that must be complete. LATTICES is as for
+MAKE-PROGRAM."
   (let ((table (make-hash-table :test 'equal)))
     (dolist (rule rules) (setf (gethash (%relation-key (rule-head rule)) table) '()))
     (dolist (rule rules table)
-      (let ((head (%relation-key (rule-head rule))))
+      (let ((head (%relation-key (rule-head rule))) (complete (%complete-atoms rule lattices)))
         (dolist (element (rule-body rule))
           (dolist (atom (%atoms-in element))
             (let ((key (%relation-key atom)))
               (when (nth-value 1 (gethash key table))
-                (push (cons key (%looks-at-absence-p element)) (gethash head table))))))))))
+                (push (cons key (and (member atom complete) t)) (gethash head table))))))))))
 
 (defun %components (dependencies)
   "The keys of DEPENDENCIES as a list of lists: together are those that depend on each other, and
@@ -109,11 +110,12 @@ later one than those that it needs complete, and in no earlier one than the othe
                                                                            dependencies)))))))
         (dolist (key component) (setf (gethash key levels) level))))))
 
-(defun %strata (rules)
-  "RULES, all with a body, as a list of lists to evaluate one after another."
-  (if (notany (lambda (rule) (some #'%looks-at-absence-p (rule-body rule))) rules)
+(defun %strata (rules lattices)
+  "RULES, all with a body, as a list of lists to evaluate one after another. LATTICES is as for
+MAKE-PROGRAM."
+  (if (notany (lambda (rule) (%complete-atoms rule lattices)) rules)
       (list rules)
-      (let* ((levels (%levels (%dependencies rules)))
+      (let* ((levels (%levels (%dependencies rules lattices)))
              (strata (make-array (1+ (loop for level being the hash-values of levels
                                            maximize level))
                                  :initial-element '())))

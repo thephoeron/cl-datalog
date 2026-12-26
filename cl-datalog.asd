@@ -19,6 +19,7 @@
                (:file "conditions")
                (:file "values")
                (:file "rules")
+               (:file "lattice")
                (:file "strata")
                (:file "parse")
                (:file "relations")
@@ -28,8 +29,21 @@
                (:file "answers")
                (:file "ask")
                (:file "explain")
+               (:file "update")
                (:file "cl-datalog"))
   :in-order-to ((test-op (test-op "cl-datalog/test"))))
+
+;;; The system in Quicklisp may be older than 2.0.0. If so, clone
+;;; https://github.com/thephoeron/hyperlattices where ASDF looks.
+(defsystem "cl-datalog/lattices"
+  :description "Lattices from the library hyperlattices, for relations of cl-datalog."
+  :author "Claude (Anthropic)"
+  :maintainer "\"the Phoeron\" Colin J.E. Lupton <thephoeron@protonmail.com>"
+  :license "MIT"
+  :version (:read-file-form "VERSION")
+  :depends-on ("cl-datalog" (:version "hyperlattices" "2.0.0"))
+  :pathname "src/"
+  :components ((:file "lattices")))
 
 ;;; cl-falsify is not in Quicklisp: clone https://github.com/thephoeron/cl-falsify
 ;;; into ~/quicklisp/local-projects/, or anywhere else that ASDF looks, first.
@@ -39,7 +53,7 @@
   :maintainer "\"the Phoeron\" Colin J.E. Lupton <thephoeron@protonmail.com>"
   :license "MIT"
   :version (:read-file-form "VERSION")
-  :depends-on ("cl-datalog" "cl-falsify")
+  :depends-on ("cl-datalog" "cl-datalog/lattices" "cl-falsify")
   :serial t
   :pathname "tests/"
   :components ((:file "packages")
@@ -54,6 +68,8 @@
                (:file "tags")
                (:file "ask")
                (:file "explain")
+               (:file "update")
+               (:file "lattices")
                (:file "biscuit"))
   :perform (test-op (op c)
              (uiop:symbol-call '#:cl-falsify '#:test-system "CL-DATALOG-TEST:ALL"

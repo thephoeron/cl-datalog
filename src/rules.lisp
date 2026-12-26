@@ -103,6 +103,9 @@ the greatest of the matches of another body."))
 (defclass program ()
   ((rules :initarg :rules :reader program-rules
           :documentation "A list of RULEs, facts included, in the order written.")
+   (lattices :initarg :lattices :reader program-lattices
+             :documentation "A list of lists of the name of a relation, its number of arguments and
+a LATTICE.")
    (strata :initarg :strata :reader %program-strata
            :documentation "The rules with a body, as a list of lists to be evaluated in turn, so
 that a relation is complete before anything looks at what isn't in it."))
@@ -316,14 +319,19 @@ functions that EVALUATE is given to work with tags."
                                       :tag (progn (term-key tag) (%own-copy tag))
                                       :scope scope)))
 
-(defun make-program (rules)
-  "The program of RULES, a list of RULEs. UNSTRATIFIABLE-PROGRAM is signaled if a relation depends
-on what isn't in itself, by way of a negation or an aggregate."
-  (let ((rules (%check-list rules 'rules)))
+(defun make-program (rules &key lattices)
+  "The program of RULES, a list of RULEs. LATTICES is a list of lists of the name of a relation, its
+number of arguments and a LATTICE. Such a relation has one value, its last argument, for each
+key, the others: the join of all that follow. UNSTRATIFIABLE-PROGRAM is signaled if a relation
+depends on what isn't in itself, by way of a negation or an aggregate, or on a value of its
+own that must be final."
+  (let ((rules (%check-list rules 'rules)) (lattices (%check-lattices lattices)))
     (dolist (rule rules) (%check-safety (%check-argument rule 'rule 'rules)))
-    (make-instance 'program :rules rules :strata (%strata (remove-if-not #'rule-body rules)))))
+    (make-instance 'program :rules rules :lattices lattices
+                            :strata (%strata (remove-if-not #'rule-body rules) lattices))))
 
 (defun combine-programs (&rest programs)
-  "The program of all the rules of PROGRAMS, in order."
-  (make-program (loop for program in programs
-                      append (program-rules (%check-argument program 'program 'programs)))))
+  "The program of all the rules and lattices of PROGRAMS, in order."
+  (dolist (program programs) (%check-argument program 'program 'programs))
+  (make-program (loop for program in programs append (program-rules program))
+                :lattices (loop for program in programs append (program-lattices program))))

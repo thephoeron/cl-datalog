@@ -81,3 +81,13 @@
                      (mapcar #'%briefly (unstratifiable-program-relations condition)))))
   (:documentation "A relation depends on what isn't in itself, so the program has no one
 meaning."))
+
+(define-condition unbounded-lattice (datalog-error)
+  ((relation :initarg :relation :reader unbounded-lattice-relation
+             :documentation "The name of the relation."))
+  (:report (lambda (condition stream)
+             (format stream "The values of ~A might be raised for ever, so a limit on steps, rounds ~
+                             or seconds must be given."
+                     (%briefly (unbounded-lattice-relation condition)))))
+  (:documentation "A relation has a lattice that isn't said to have finite height, and no limit
+was given."))

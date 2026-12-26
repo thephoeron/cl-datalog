@@ -110,6 +110,15 @@ the parts of a body, stands for."
                             do (%malformed form "an aggregate can't hold another")
                           collect (%parse-element part expressions)))))
 
+(defun %parse-lattice (form)
+  "Two values: the relation with a lattice that FORM, (:lattice (RELATION ARGUMENT...) EXPRESSION),
+speaks of, as a list of a name and a number of arguments, and EXPRESSION."
+  (unless (and (%proper-list-p form) (= 3 (length form)))
+    (%malformed form "~S takes a relation with its arguments and an expression" (first form)))
+  (let ((atom (%parse-atom (second form))))
+    (unless (atom-arguments atom) (%malformed form "a relation with a lattice needs an argument"))
+    (values (%relation-key atom) (third form))))
+
 (defun %parse-element (form expressions)
   "The part of a body that FORM stands for. An object that is one already stays as it is."
   (flet ((check-length (length parts)

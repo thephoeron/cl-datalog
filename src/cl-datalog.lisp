@@ -57,13 +57,25 @@ is the body of."
     ,(%list-expansion variables)
     :description ',form))
 
+(defun %lattice-form-p (form)
+  "True if FORM, a part of a program, says that a relation has a lattice."
+  (and (consp form) (eq (first form) :lattice)))
+
 (defmacro program (&body rules)
   "The PROGRAM of RULES. A rule is (:- HEAD ELEMENT...), and any other list is a fact. A
 symbol whose name starts with ? is a variable, and any other argument is a constant, which is
 not evaluated. A part of a body is an atom, (not ATOM), (:when FORM), (:let VARIABLE FORM), or
 an aggregate, as for PARSE-RULE, where FORM is any Lisp expression over the variables. The
-rules are checked when the macro is expanded."
-  (let ((checked (loop for rule in rules
-                       collect (%parse-rule rule #'%lisp-expression nil nil))))
-    (make-program checked)
-    `(make-program ,(%list-expansion checked))))
+rules are checked when the macro is expanded. Among the rules, (:lattice (RELATION VARIABLE...)
+FORM) says that RELATION has one value, its last argument, for each key, the others, and FORM
+gives the LATTICE that joins two values."
+  (let ((checked (loop for rule in (remove-if #'%lattice-form-p rules)
+                       collect (%parse-rule rule #'%lisp-expression nil nil)))
+        (lattices (loop for form in (remove-if-not #'%lattice-form-p rules)
+                        collect (multiple-value-list (%parse-lattice form)))))
+    ;; Which lattice it is makes no difference to the checks.
+    (make-program checked :lattices (loop with any = (make-lattice #'max)
+                                          for (key) in lattices collect (append key (list any))))
+    `(make-program ,(%list-expansion checked)
+                   :lattices (list ,@(loop for ((relation arity) form) in lattices
+                                           collect `(list ',relation ,arity ,form))))))
