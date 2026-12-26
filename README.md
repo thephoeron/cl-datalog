@@ -34,15 +34,15 @@ GitHub Actions runs them on Linux x86-64. Only SBCL has to pass for a run to pas
 
 | Lisp | Version | Result |
 | --- | --- | --- |
-| SBCL | 2.6.11 (sbcl.org binary) | not run yet |
-| Clozure CL | 1.14 (GitHub release) | not run yet |
-| ECL | 21.2.1 (Ubuntu's package) | not run yet |
-| ABCL | 1.9.2 (abcl.org binary) | not run yet |
-| Clasp | the developers' nightly package | not run yet |
-| CLISP | 2.49.93+ (Ubuntu's package) | not run yet |
-| CMUCL | 21f (common-lisp.net binary) | not run yet |
+| SBCL | 2.6.11 (sbcl.org binary) | passes |
+| Clozure CL | 1.14 (GitHub release) | passes |
+| ECL | 21.2.1 (Ubuntu's package) | passes |
+| ABCL | 1.9.2 (abcl.org binary) | passes |
+| Clasp | 3.0.1-432-g90f0ff882 (the developers' nightly Ubuntu 24.04 package) | passes |
+| CLISP | 2.49.93+ (Ubuntu's package) | passes |
+| CMUCL | 21f (common-lisp.net binary) | passes |
 
-LispWorks isn't in CI, and the library is untested there.
+These are the results for version 0.0.2. LispWorks isn't in CI, and the library is untested there.
 
 Three scripts run from the root of the repository, on SBCL:
 
