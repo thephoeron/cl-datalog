@@ -1,0 +1,136 @@
+;;;; src/evaluate.lisp
+
+;;;; Copyright (c) 2026, the cl-datalog Authors.
+;;;; Released under the MIT License. See cl-datalog/LICENSE for more information.
+
+;;;; Finding all that follows, in rounds. In each round the rules see the facts that were known
+;;;; when it began. It ends with a round that finds nothing new.
+
+(in-package #:cl-datalog)
+
+(defun %intern-constants (rule model)
+  "Give every constant of RULE a number in MODEL."
+  (flet ((intern-in (atom)
+           (dolist (argument (atom-arguments atom))
+             (unless (typep argument 'logic-variable)
+               (%intern-constant argument (%model-constants model))))))
+    (intern-in (rule-head rule))
+    (dolist (element (rule-body rule))
+      (when (typep element 'datalog-atom) (intern-in element)))))
+
+(defun %compile-rule (rule model &key new)
+  "A function of the places OLD and END that applies RULE to the facts of MODEL, and adds what
+follows. NEW is as for %COMPILE-BODY."
+  (let* ((search (%make-search model))
+         (makers (%compile-body (rule-body rule) search :new new))
+         (head (rule-head rule))
+         (relation (%relation-of head model))
+         (places (map 'simple-vector (lambda (a) (%argument-register a search))
+                      (atom-arguments head)))
+         (registers (%finish-registers search))
+         (chain (%chain makers (lambda () (%add-fact 0 registers places relation model)))))
+    (declare (type function chain))
+    (lambda (old end)
+      (setf (%search-old search) old (%search-end search) end)
+      (funcall chain))))
+
+(defun %start-round (model)
+  "Count a round of MODEL, and check the limits that a round without steps could pass."
+  (incf (model-rounds model))
+  (%check-counter (%model-counter model)))
+
+(defun %check-rounds (model limit)
+  "Signal LIMIT-EXCEEDED if MODEL needs more rounds than LIMIT."
+  (when (and limit (>= (model-rounds model) limit))
+    (%limit-exceeded :rounds limit (1+ (model-rounds model)))))
+
+(defun %evaluate-naively (rules model max-rounds)
+  "Apply every one of RULES to all the facts of MODEL in each round. This is slow and plain, and
+the reference for the other strategy."
+  (let ((functions (mapcar (lambda (rule) (%compile-rule rule model)) rules)))
+    (loop for end = (model-size model)
+          do (%check-rounds model max-rounds)
+             (%start-round model)
+             (dolist (function functions) (funcall (the function function) 0 end))
+          until (= end (model-size model)))))
+
+(defstruct (%later-rule (:constructor %make-later-rule (rule position relation))
+                        (:copier nil) (:predicate nil))
+  "A rule applied to what the last round found for one atom of its body."
+  (rule nil :read-only t)
+  (position 0 :type fixnum :read-only t)
+  (relation nil :type %relation :read-only t)
+  ;; Compiled when first needed.
+  (function nil :type (or null function)))
+
+(defun %later-rules (rules model)
+  "A list of a %LATER-RULE for each atom of each of RULES about a relation that RULES add to."
+  (let ((growing (mapcar (lambda (rule) (%relation-of (rule-head rule) model)) rules)))
+    (loop for rule in rules
+          append (loop for atom in (remove-if-not (lambda (e) (typep e 'datalog-atom))
+                                                  (rule-body rule))
+                       for position from 0
+                       for relation = (%relation-of atom model)
+                       when (member relation growing)
+                         collect (%make-later-rule rule position relation)))))
+
+(defun %apply-later-rule (later model old end)
+  "Apply LATER to the facts of MODEL from the place OLD, if its relation has any, and older ones."
+  (let ((rows (%relation-rows (%later-rule-relation later))))
+    (when (and (plusp (%rows-count rows))
+               (>= (%row-place (svref (%rows-data rows) (1- (%rows-count rows)))) old))
+      (funcall (or (%later-rule-function later)
+                   (setf (%later-rule-function later)
+                         (%compile-rule (%later-rule-rule later) model
+                                        :new (%later-rule-position later))))
+               old end))))
+
+(defun %evaluate-semi-naively (rules model max-rounds)
+  "Apply RULES to all the facts of MODEL once, and from then on only to matches that have a fact
+of the last round in them."
+  (let ((later (%later-rules rules model)) (old 0) (end (model-size model)))
+    (%check-rounds model max-rounds)
+    (%start-round model)
+    (dolist (rule rules) (funcall (the function (%compile-rule rule model)) old end))
+    (loop while (< end (model-size model))
+          do (setf old end end (model-size model))
+             (%check-rounds model max-rounds)
+             (%start-round model)
+             (dolist (rule later) (%apply-later-rule rule model old end)))))
+
+(defun %fact-parts (fact)
+  "Two values: the name of the relation of FACT, a list or a DATALOG-ATOM, and its arguments."
+  (let ((atom (if (typep fact 'datalog-atom) fact (%parse-atom fact))))
+    (when (%atom-variables atom) (%malformed (%form fact) "a fact has no variables"))
+    (values (atom-relation atom) (atom-arguments atom))))
+
+(defun evaluate (program facts &key (strategy :semi-naive) (max-steps 100000000)
+                                 (max-facts 1000000) (max-rounds 1000000) max-seconds)
+  "The MODEL of PROGRAM and FACTS: all that follows from them. FACTS is a list of lists of a
+relation and constants, or of DATALOG-ATOMs without variables. STRATEGY is :SEMI-NAIVE, or
+:NAIVE, which finds the same facts and takes more steps. Each limit is a number or NIL for
+none, and LIMIT-EXCEEDED is signaled when one is passed."
+  (%check-argument program 'program 'program)
+  (%check-argument strategy '(member :semi-naive :naive) 'strategy)
+  (%check-argument max-steps '(or null (integer 0)) 'max-steps)
+  (%check-argument max-facts '(or null (integer 0)) 'max-facts)
+  (%check-argument max-rounds '(or null (integer 0)) 'max-rounds)
+  (%check-argument max-seconds '(or null (real 0)) 'max-seconds)
+  (let* ((counter (%make-counter max-steps))
+         (model (make-instance 'model :program program :strategy strategy :counter counter
+                                      :max-facts max-facts))
+         (rules (remove-if-not #'rule-body (program-rules program))))
+    (setf (%counter-started counter) (get-internal-real-time)
+          (%counter-seconds counter) max-seconds)
+    (dolist (fact (%check-list facts 'facts))
+      (multiple-value-bind (relation arguments) (%fact-parts fact)
+        (%add-given-fact relation arguments model)))
+    (dolist (rule (program-rules program))
+      (if (rule-body rule)
+          (%intern-constants rule model)
+          (%add-given-fact (atom-relation (rule-head rule)) (atom-arguments (rule-head rule))
+                           model)))
+    (if (eq strategy :naive)
+        (%evaluate-naively rules model max-rounds)
+        (%evaluate-semi-naively rules model max-rounds))
+    model))

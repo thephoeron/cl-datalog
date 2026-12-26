@@ -20,6 +20,10 @@
                (:file "values")
                (:file "rules")
                (:file "parse")
+               (:file "relations")
+               (:file "model")
+               (:file "matching")
+               (:file "evaluate")
                (:file "cl-datalog"))
   :in-order-to ((test-op (test-op "cl-datalog/test"))))
 
@@ -38,7 +42,9 @@
                (:file "conditions")
                (:file "values")
                (:file "rules")
-               (:file "cl-datalog"))
+               (:file "cl-datalog")
+               (:file "checker")
+               (:file "evaluation"))
   :perform (test-op (op c)
              (uiop:symbol-call '#:cl-falsify '#:test-system "CL-DATALOG-TEST:ALL"
                                :seed 20261226)))

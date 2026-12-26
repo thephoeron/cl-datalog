@@ -20,6 +20,10 @@
    #:unsafe-rule
    #:unsafe-rule-rule
    #:unsafe-rule-variables
+   #:limit-exceeded
+   #:limit-exceeded-kind
+   #:limit-exceeded-limit
+   #:limit-exceeded-reached
    ;; Values
    #:term-key
    ;; Rules
@@ -44,5 +48,14 @@
    #:program
    #:make-program
    #:combine-programs
-   #:program-rules)
+   #:program-rules
+   ;; Models
+   #:model
+   #:evaluate
+   #:model-program
+   #:model-strategy
+   #:model-size
+   #:model-steps
+   #:model-rounds
+   #:map-facts)
   (:documentation "Datalog for Common Lisp: facts, rules, and all that follows from them."))

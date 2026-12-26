@@ -60,3 +60,15 @@
                      (%briefly (%form (unsafe-rule-rule condition)))
                      (mapcar (lambda (v) (%briefly (%form v))) (unsafe-rule-variables condition)))))
   (:documentation "A variable in the head of a rule or in a test is in no atom of its body."))
+
+(define-condition limit-exceeded (datalog-error)
+  ((kind :initarg :kind :reader limit-exceeded-kind
+         :documentation "What there is too much of: :STEPS, :FACTS, :ROUNDS or :SECONDS.")
+   (limit :initarg :limit :reader limit-exceeded-limit :documentation "The limit, a number.")
+   (reached :initarg :reached :reader limit-exceeded-reached
+            :documentation "How far it got, a number."))
+  (:report (lambda (condition stream)
+             (format stream "The limit of ~A ~(~A~) was passed, at ~A."
+                     (limit-exceeded-limit condition) (limit-exceeded-kind condition)
+                     (limit-exceeded-reached condition))))
+  (:documentation "Finding all that follows took more than was allowed."))
