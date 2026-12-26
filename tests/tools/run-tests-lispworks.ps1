@@ -17,8 +17,8 @@
 #              LispWorks, sbcl for SBCL), found on the PATH
 #
 # The Lisp needs Quicklisp in quicklisp\ under the folder that the Lisp's
-# USER-HOMEDIR-PATHNAME names, with cl-falsify in
-# quicklisp\local-projects\.
+# USER-HOMEDIR-PATHNAME names, with cl-falsify and hyperlattices (2.0.0 or
+# later) in quicklisp\local-projects\.
 #
 # It shows what the Lisp printed, then prints PASS or FAIL with the
 # reason, and then LISPWORKS-TESTS-PASSED with exit status 0, or

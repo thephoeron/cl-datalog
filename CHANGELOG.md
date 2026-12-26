@@ -12,7 +12,8 @@ was, and from here on it changes incompatibly only with a new major version.
 ### Changed
 
 - A sum of floats is exact and rounded once, so it no longer depends on the order of the facts.
-  A rule that isn't trusted could change that order, and so the last digits of a sum that is.
+  A rule that isn't trusted could change that order, and so how a sum was rounded: by its last
+  digits, or by all of it where large numbers cancel.
 - `answers`, `map-matches`, `map-facts` and `explain` give copies of strings and vectors of bytes,
   not the objects in the model.
 - A test in `parse-rule` may have 10,000 calls at most, and each no more arguments than the Lisp
