@@ -77,7 +77,7 @@ GitHub Actions runs them on Linux x86-64. Only SBCL has to pass for a run to pas
 | CLISP | 2.49.93+ (Ubuntu's package) | passes |
 | CMUCL | 21f (common-lisp.net binary) | passes |
 
-These are the results for version 0.1.0. LispWorks isn't in CI, and the library is untested there. On Windows,
+These are the results for version 0.2.0. LispWorks isn't in CI, and the library is untested there. On Windows,
 `powershell -NoProfile -ExecutionPolicy Bypass -File tests/tools/run-tests-lispworks.ps1` runs
 the tests with it.
 

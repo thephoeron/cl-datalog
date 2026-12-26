@@ -4,6 +4,26 @@ All notable changes to cl-datalog are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-26
+
+Full Datalog: rules can look at what isn't there, compute values, and count and add up.
+
+### Added
+
+- Negation, `(not ATOM)`, and the class `negation`.
+- Computed values, `(:let VARIABLE FORM)`, and the class `computation`.
+- Aggregates, `:count`, `:sum`, `:min` and `:max`, over the matches of an inner body, and the
+  class `aggregate`.
+- Strata: rules are evaluated in an order in which a relation is complete before anything looks
+  at what isn't in it. A program without such an order is refused with the new condition
+  `unstratifiable-program`, which names the relations of the loop.
+- `:scope-tag`, an argument of `evaluate`. A program with tags and a negation or an aggregate
+  needs it, so that what an untrusted source says can't change what is derived by its absence.
+
+### Changed
+
+- The tests of a body run in the order written, but each waits for the variables that it uses.
+
 ## [0.1.0] - 2026-12-26
 
 The first release with all that cl-caveat needs.
