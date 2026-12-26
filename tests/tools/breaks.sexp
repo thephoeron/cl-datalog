@@ -146,7 +146,8 @@
   "do (when (and (%agree-p row tested registers wanted) (progn (%step counter) t))"
   "steps-of-naive-evaluation")
  ("naive evaluation picks the order of the atoms itself"
-  "src/matching" "(if naive (first atoms) (%best-atom atoms search))" "(%best-atom atoms search)"
+  "src/matching" "(if naive (first atoms) (%best-atom atoms (%search-bound search)))"
+  "(%best-atom atoms (%search-bound search))"
   "steps-of-naive-evaluation")
  ("a guard of one variable is taken to pass"
   "src/matching" "(lambda () (when (funcall caller) (funcall next)))"
@@ -201,13 +202,13 @@
   "(and (< tag (length visible)) (svref visible (logand tag 7)))"
   "tags-of-many-kinds")
  ("a question sees every fact"
-  "src/ask" "(%make-search model counter scope :question t)" "(%make-search model counter -1 :question t)"
+  "src/answers" "(%make-search model counter scope :question t)" "(%make-search model counter -1 :question t)"
   "a-worked-example-of-tags" "untrusted-facts-change-nothing")
  ("what follows has the tag of the rule alone"
-  "src/matching" "(setf tag (%combine-tags tag (svref tags i) model))" "(progn tags i)"
+  "src/matching" "(setf tag (%combine-tags tag (svref tags i) model finished))" "(progn tags i)"
   "tagged-models-are-all-that-follows" "untrusted-facts-change-nothing" "order-of-combining")
  ("what follows doesn't have the tag of the rule"
-  "src/evaluate" "(tag (%tag-number (rule-tag rule) model))" "(tag (%tag-number 0 model))"
+  "src/matching" "(%tag-number (rule-tag rule) model finished)" "(%tag-number 0 model finished)"
   "tagged-models-are-all-that-follows")
  ("tags are combined in the other order"
   "src/model" "(%constant first tags) (%constant second tags)" "(%constant second tags) (%constant first tags)"
@@ -223,10 +224,10 @@
   "one-fact-with-two-tags" "tagged-models-are-all-that-follows")
  ;; Questions
  ("ANSWERS gives a fact with two tags twice"
-  "src/ask" "(setf (gethash key seen) t)" "(setf (gethash key seen) nil)"
+  "src/answers" "(setf (gethash key seen) t)" "(setf (gethash key seen) nil)"
   "one-fact-with-two-tags")
  ("ANSWERS gives the last answer first"
-  "src/ask" "(nreverse found)" "found"
+  "src/answers" "(nreverse found)" "found"
   "answers-agree-with-the-checker")
  ("a question adds a relation to the model"
   "src/matching" "(if (%search-question search)
@@ -308,7 +309,8 @@
   "tagged-models-with-every-element" "untrusted-facts-change-nothing-by-their-absence"
   "absence-has-the-tag-of-the-scope")
  ("what follows from what isn't there has no tag for it"
-  "src/evaluate" "(and tagged (some #'%looks-at-absence-p (rule-body rule))" "(and tagged nil"
+  "src/matching" "(and (%model-visible model) (some #'%looks-at-absence-p (rule-body rule))"
+  "(and nil (some #'%looks-at-absence-p (rule-body rule))"
   "untrusted-facts-change-nothing-by-their-absence" "absence-has-the-tag-of-the-scope")
  ("the tag of the scope isn't asked for"
   "src/evaluate" "(%check-argument scope-tag 'function 'scope-tag)" "nil"
@@ -353,4 +355,81 @@
  ("what isn't a number is left out of a sum"
   "src/matching" "(incf result (%check-argument value 'number operation))"
   "(when (numberp value) (incf result value))"
-  "what-is-no-number" "models-with-every-element"))
+  "what-is-no-number" "models-with-every-element")
+ ;; Asking
+ ("what a negation looks at isn't found in full"
+  "src/ask" "(loop for key being the hash-keys of full append (gethash key table))"
+  "(progn full '())"
+  "ask-agrees-with-every-element" "ask-agrees-in-chains-of-negations")
+ ("what an incomplete relation depends on isn't complete"
+  "src/ask" "(loop for key being the hash-keys of reached
+                append (loop for rule in (gethash key table)
+                             append (loop for element in (rule-body rule)
+                                          when (%looks-at-absence-p element)"
+  "(loop for key being the hash-keys of reached
+                append (loop for rule in (gethash key table)
+                             append (loop for element in (last (rule-body rule))
+                                          when (%looks-at-absence-p element)"
+  "ask-agrees-with-every-element" "ask-agrees-in-chains-of-negations")
+ ("facts given for a relation with rules are forgotten"
+  "src/ask" "(push (make-rule instead (list wanted given)) rules)" "(list wanted instead)"
+  "ask-agrees-with-answers" "questions-of-every-shape")
+ ("nothing is wanted of what a rule needs"
+  "src/ask" "(when wanted (push (make-rule wanted (reverse matched)) rules))" "wanted"
+  "ask-agrees-with-answers")
+ ("one version stands for every way of asking"
+  "src/ask" "(key (cons (%relation-key atom) flags))" "(key (list (%relation-key atom)))"
+  "asking-in-several-ways")
+ ("an argument counts as known before its atom has matched"
+  "src/ask" "(funcall direct atom (%known-flags atom bound))"
+  "(funcall direct atom (%known-flags atom (append (%names-in atom) bound)))"
+  "ask-agrees-with-answers")
+ ("a rule finds what nobody wants"
+  "src/ask" "(matched (list wanted)) (rules '())" "(matched '()) (rules '())"
+  "ask-looks-at-less")
+ ("facts of every relation are kept"
+  "src/ask" "(remove-if-not (lambda (atom) (gethash (%relation-key atom) relevant)) facts)"
+  "(progn relevant facts)"
+  "ask-looks-at-less")
+ ("the facts of the program itself are left out"
+  "src/ask" "unless (rule-body rule) collect (rule-head rule)" "unless t collect (rule-head rule)"
+  "questions-of-every-shape")
+ ("tags are ignored by ASK"
+  "src/ask" "(%check-argument (rule-tag fact) 'null 'tag)" ""
+  "what-ask-refuses")
+ ("the question after the evaluation has a counter of its own"
+  "src/ask" "(%answers atom model nil counter)" "(%answers atom model nil (%make-counter 1000000))"
+  "limits-of-ask")
+ ;; Explaining
+ ("a fact is explained by facts found after it"
+  "src/explain" "(setf row new-row (%search-end search) (%row-place row))"
+  "(setf row new-row (%search-end search) (model-size model))"
+  "every-fact-has-a-proof")
+ ("a proof ignores the tag of what follows"
+  "src/explain" "(= (%row-tag row) (%combined-tag tag scope-tag search))"
+  "(integerp (%combined-tag tag scope-tag search))"
+  "the-first-of-several-facts")
+ ("a premise is looked up without its tag"
+  "src/explain" "(if (plusp (length tags)) (svref tags i) 0)" "(progn i tags 0)"
+  "every-tagged-fact-has-a-proof")
+ ("the head of a rule needn't agree with the fact"
+  "src/explain" "always (or (not compare) (= number (svref registers register)))"
+  "always (or t compare)"
+  "every-fact-has-a-proof")
+ ("a fact given is explained by a rule"
+  "src/explain" "(if (< (%row-place row) (%model-given model))" "(if (< (%row-place row) 0)"
+  "every-fact-has-a-proof")
+ ("a fact that its asker doesn't trust is explained"
+  "src/explain" "(or (not (%model-visible model)) (%visible-p tag search))" "t"
+  "every-tagged-fact-has-a-proof")
+ ("the last of several facts is explained"
+  "src/explain" "(< (%row-place row) (%row-place first))" "(> (%row-place row) (%row-place first))"
+  "the-first-of-several-facts")
+ ("a proof is made anew for each use"
+  "src/explain" "(gethash (%row-place r) proofs)" "(let ((p (gethash (%row-place r) proofs)))
+                                                             (make-instance 'proof :fact (proof-fact p) :tag (proof-tag p) :rule (proof-rule p)
+                                                                                   :bindings (proof-bindings p) :premises (proof-premises p)))"
+  "explaining-changes-nothing")
+ ("a combination of tags that isn't known goes into the finished model"
+  "src/model" "(finished -1)" "((and finished nil) -1)"
+  "explaining-changes-no-tags"))
