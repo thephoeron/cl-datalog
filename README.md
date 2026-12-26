@@ -8,8 +8,7 @@
 
 A Common Lisp DSL for Datalog: the declarative logic programming language
 
-**Status: planned, with no library code yet.** A plan is proposed for approval:
-[PITCH.md](PITCH.md) (scope and design), [SURVEY.md](SURVEY.md) (prior art)
-and [BUILD-PLAN.md](BUILD-PLAN.md) (milestones and open decisions). Claude
-(Anthropic) wrote the plan; "the Phoeron" Colin J.E. Lupton maintains the
-library.
+**Status: being built.** [PITCH.md](PITCH.md) has the scope and design,
+[SURVEY.md](SURVEY.md) the prior art, and [BUILD-PLAN.md](BUILD-PLAN.md) the
+milestones and decisions. Claude (Anthropic) wrote the plan; "the Phoeron"
+Colin J.E. Lupton maintains the library.

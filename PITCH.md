@@ -1,10 +1,10 @@
 # Pitch: CL-DATALOG — a portable Datalog engine for Common Lisp, with rules as plain Lisp data, values of any type, and facts that remember where they came from
 
-Date: 2026-12-26 · Status: **proposed; waiting for Colin's approval. No library code yet.**
+Date: 2026-12-26 · Status: **approved by Colin on 2026-12-26; being built.**
 Author: Claude (Anthropic) · Orchestrator: "the Phoeron" Colin J.E. Lupton
 
 This is the plan for the library in this repository, which has held only its
-scaffolding since 2015. [SURVEY.md](SURVEY.md) has the prior art, and
+scaffolding from 2015 until now. [SURVEY.md](SURVEY.md) has the prior art, and
 [BUILD-PLAN.md](BUILD-PLAN.md) the milestones and the decisions, D1 to D7.
 
 ## The case
@@ -41,7 +41,7 @@ Datalog that arrives inside the token.
 | Naive and semi-naive evaluation give the same facts, origins included | **Corroborated** | 400 random programs, of which 200 derived something, on SBCL |
 | `EQUAL` is enough to compare values | **Disputed** | Two byte vectors with the same bytes aren't `EQUAL` ([CLHS][clhs-equal]). `EQUALP` ignores letter case |
 | Evaluation always ends | **Verified, with a condition** | It does when rules make no new values, as in Biscuit. With computed values it may not ([Krötzsch][modern], section 7.2), so limits apply |
-| "Full" means recursion, stratified negation and aggregation | **Unverified** | My reading of what was asked for. D2 and D3 say what comes when |
+| A complete Datalog has recursion, stratified negation and aggregation | **Unverified** | The author's reading. D2 and D3 say what comes when |
 | trivial-types is needed | **Disputed** | Nothing uses it, and it failed on CMUCL in baphomet's CI |
 | It all works on LispWorks 8.1 for Windows | **Unverified** | No LispWorks here. See "Portability" |
 
@@ -72,8 +72,7 @@ Datalog that arrives inside the token.
 ;; => (("Cy"))
 ```
 
-This example ran as shown on the throwaway engine under "Tried first". Names
-are a proposal until M2.
+This example ran as shown on the throwaway engine under "Tried first".
 
 - A rule starts with `:-`, then its head, then its body. A form without `:-` is
   a fact. A symbol whose name starts with `?` is a variable.

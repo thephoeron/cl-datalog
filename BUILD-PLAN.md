@@ -9,19 +9,21 @@ hierarchy three levels deep:
    that feature's issue. A feature with only one task stays a single issue,
    with no sub-issue.
 
-Each milestone starts only after Colin approves it, with a draft pull request
-and a short plan. One pull request is open at a time, and history is never
-rewritten. The survey is done; see [SURVEY.md](SURVEY.md).
+Colin approved this plan on 2026-12-26, all eight milestones together, so work
+goes from one to the next without a stop for approval. It is all done on one
+draft pull request, or on the next one if that is merged first. One pull request
+is open at a time, and history is never rewritten. The survey is done; see
+[SURVEY.md](SURVEY.md).
 
 ## Decisions
 
-**Proposed; approved by merging this pull request.** Each can be changed by a
-comment before the merge, or by a word before the milestone it is needed for.
+**Decided on 2026-12-26,** when Colin approved the plan: each as it was
+proposed. The other choices stay here for the record.
 
 - **D1, an engine of its own, or one that exists** (before M1). MIT-licensed
   [logic-protocol][lp] already has negation, aggregates, updates and proofs,
   and is further along than this library will be at 0.2.0.
-  - *Build (proposed).* cl-caveat can't use logic-protocol as it stands: its
+  - *Build (decided).* cl-caveat can't use logic-protocol as it stands: its
     constants are strings, rationals and symbols, its relations are symbols, its
     tests are a fixed list of eight, and its facts have no origin. It isn't in
     Quicklisp or Ultralisp.
@@ -30,26 +32,26 @@ comment before the merge, or by a word before the milestone it is needed for.
     would need Colin's own yes.
 - **D2, the order** (before M1). Biscuit has no negation and no aggregates, so
   cl-caveat doesn't need all of Datalog.
-  - *What cl-caveat needs first (proposed):* 0.1.0 has it after M4, and the rest
+  - *What cl-caveat needs first (decided):* 0.1.0 has it after M4, and the rest
     follows in 0.2.0 to 0.4.0.
   - *All of Datalog first:* one larger first release. cl-caveat waits for three
     more milestones.
-- **D3, which Datalog** (before M5). Proposed: stratified negation and
+- **D3, which Datalog** (before M5). Decided: stratified negation and
   aggregates, and any other program is refused with the relations that form the
   loop. The other way, the well-founded semantics, gives every program a
   meaning, but adds a third answer, "undefined", that every caller must handle.
-- **D4, how a program is written** (before M2). This project defines no
-  definers unless Colin asks for them, so here are both forms.
+- **D4, how a program is written** (before M2). Decided: the macro. These were
+  the two forms.
 
   ```lisp
-  ;; Proposed: a macro that returns a program object.
+  ;; Decided: a macro that returns a program object.
   (defparameter *kinship*
     (cl-datalog:program
       (:- (ancestor ?x ?y) (parent ?x ?y))
       (:- (ancestor ?x ?z) (parent ?x ?y) (ancestor ?y ?z)))
     "Who descends from whom.")
 
-  ;; The other form: definers.
+  ;; Not chosen: definers.
   (cl-datalog:defprogram kinship ()
     "Who descends from whom.")
   (cl-datalog:defrule kinship (ancestor ?x ?y) (parent ?x ?y))
@@ -61,11 +63,11 @@ comment before the merge, or by a word before the milestone it is needed for.
   loop through negation can be seen only when the last file is loaded. The macro
   has no global state and checks the whole program at compile time. Programs
   from several files are joined with `combine-programs`.
-- **D5, lattices** (before M7). Proposed: from hyperlattices, in a system of
+- **D5, lattices** (before M7). Decided: from hyperlattices, in a system of
   its own, `cl-datalog/lattices`, so that the engine has no dependency.
-- **D6, changes to what is here** (before M1). The table under M1 lists them
-  all. The package name `cl-datalog` stays.
-- **D7, the look of rules** (before M2). Proposed: `:-` for a rule, `?x` for a
+- **D6, changes to what is here** (before M1). Decided: the table under M1,
+  which lists them all. The package name `cl-datalog` stays.
+- **D7, the look of rules** (before M2). Decided: `:-` for a rule, `?x` for a
   variable, `not` for negation and `:when` for a test. `:-` reads as the keyword
   named `-`, so no package has to export it.
 
@@ -79,7 +81,7 @@ says 2015–2026, and each file the years of its own commits.
 
 - Common Lisp by the [LLTHW style guide][llthw]; scripts in Common Lisp too.
   No reader conditional where a portable way exists.
-- The version change is the pull request's last commit, with a changelog entry
+- The version change is the milestone's last commit, with a changelog entry
   for each change that a user can see.
 - Tests in cl-falsify. Every exported symbol tested, branch coverage measured
   on SBCL with sb-cover and attached to the pull request, and each test shown
@@ -105,7 +107,7 @@ says 2015–2026, and each file the years of its own commits.
 
 ## M1. Bring the repository up to standard
 
-What is here, against those standards. Nothing in this table has been changed.
+What was here before this milestone, against those standards.
 
 | Now | Change | Why |
 | --- | --- | --- |
