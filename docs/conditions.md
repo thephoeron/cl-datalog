@@ -68,3 +68,11 @@ An evaluation took more than was allowed. The readers give what there was too mu
 
 [`explain`](asking.md#explain) found no rule that gives a fact of a model now, so a function that
 a rule calls gave something else when the model was made. The reader gives the fact, as a list.
+
+### unbounded-lattice, unbounded-lattice-relation
+
+**Kind:** condition type and its reader. **Precedence:** `unbounded-lattice`,
+`datalog-error`, `error`, `serious-condition`, `condition`, `t`.
+
+A program has a relation whose [lattice](lattices.md) isn't said to have finite height, and no
+limit on steps, rounds or seconds was given. The reader gives the name of the relation.

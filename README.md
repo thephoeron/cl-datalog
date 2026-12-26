@@ -18,7 +18,8 @@ Quicklisp, so clone it where ASDF or Quicklisp looks:
 git clone https://github.com/thephoeron/cl-datalog ~/quicklisp/local-projects/cl-datalog
 ```
 
-Then load it with `(ql:quickload "cl-datalog")`.
+Then load it with `(ql:quickload "cl-datalog")`. The system `cl-datalog/lattices` is separate, and
+needs hyperlattices 2.0.0 or later. If your Quicklisp has an older one, clone it the same way.
 
 A program is rules, and an evaluation finds all that follows from them and some facts:
 
@@ -53,17 +54,20 @@ A program is rules, and an evaluation finds all that follows from them and some 
   yours.
 - Facts can remember where they came from, so that what one source says never changes what is
   derived for those who don't trust it.
-
 - One question can be answered without finding everything, and a model can say why a fact is in
   it.
 
-It can't update a model yet. That is next, as [BUILD-PLAN.md](BUILD-PLAN.md) says. The documentation is in [docs/](docs/index.md), and
+- When facts change, a model can be brought up to date without starting again.
+- A relation can keep the best value for each key, such as the shortest distance, with lattices
+  of your own or from [hyperlattices](https://github.com/thephoeron/hyperlattices).
+
+The [build plan](BUILD-PLAN.md) says what is left: a review of everything, and 1.0.0. The documentation is in [docs/](docs/index.md), and
 [a guide](docs/guide.md) shows how to evaluate rules written by somebody else.
 
 ## Tests
 
 The tests use [cl-falsify](https://github.com/thephoeron/cl-falsify), which isn't in
-Quicklisp either. Clone it beside cl-datalog, load `cl-datalog/test` with
+Quicklisp either, and hyperlattices. Clone them beside cl-datalog, load `cl-datalog/test` with
 Quicklisp once, and run `(asdf:test-system "cl-datalog")`.
 
 Each test makes a claim that could turn out false. One that passes is corroborated,

@@ -10,7 +10,7 @@ changes, so any number of threads may read it, and evaluate other things, at onc
 tag-visible-p combine-tags scope-tag counter (max-steps 100000000) (max-facts 1000000)
 (max-rounds 1000000) max-seconds)`
 
-`program` is a [program](rules.md#program-program-rules). `facts` is a list of facts, each a
+`program` is a [program](rules.md#program-program-rules-program-lattices). `facts` is a list of facts, each a
 list like `(parent "Ada" "Ben")`, a `datalog-atom` without variables, or a `rule` without a
 body, which can have a tag. They are added to those in the program.
 
@@ -72,6 +72,39 @@ through as it is; it is never taken for "no match".
   "All that follows from two roads.")
 
 (evaluate *reach* '((road 1 2) (road 2 1)) :max-facts 5) ;; signals limit-exceeded
+```
+
+### update
+
+**Kind:** function. **Syntax:** `(update model &key add remove counter (max-steps 100000000)
+(max-facts 1000000) (max-rounds 1000000) max-seconds)`
+
+The model of the same program when some of the facts given have changed: those in `remove` are
+taken away, and those in `add` are added. The old model stays as it is. The new one has the
+facts that `evaluate` would find, usually in fewer steps, and in another order.
+
+- **Removing a fact that wasn't given does nothing,** even if it follows from others. Neither does
+  removing one that the program itself has. A fact in both lists is added.
+- **What rested on a fact that went** goes too, and then what still follows in another way is
+  found again. A rule whose negation or aggregate looks at a relation that may have changed is
+  applied again in full, and so is one with a [lattice](lattices.md).
+- **It copies the model,** so the time it takes grows with the size of the model, although the
+  steps don't.
+- With tags, facts to add or remove are rules without a body, with their tags. Other facts have
+  the tag `nil`.
+
+The limits are as for `evaluate`, and hold for this call. The new model is `:semi-naive`,
+whatever the old one was.
+
+**Signals:** as for `evaluate`.
+
+```lisp
+(defparameter *new-map*
+  (update *map* :add '((road "Voss" "Oslo")) :remove '((road "Bergen" "Voss")))
+  "The road from Bergen is closed, and there is one from Voss.")
+
+(answers *new-map* '(reach ?x ?y)) ;; => (("Oslo" "Bergen") ("Voss" "Oslo") ("Voss" "Bergen"))
+(answers *map* '(reach "Bergen" ?y)) ;; => (("Bergen" "Voss"))
 ```
 
 ### model, model-program, model-strategy, model-size, model-steps, model-rounds

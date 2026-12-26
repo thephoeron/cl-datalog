@@ -5,7 +5,7 @@ is a **fact**. A **program** is rules that belong together.
 
 There are three ways to make one:
 
-- in a Lisp file, with the macro [`program`](#program-program-rules), which checks the
+- in a Lisp file, with the macro [`program`](#program-program-rules-program-lattices), which checks the
   rules when the file is compiled;
 - from lists that come from elsewhere, with [`parse-rule`](#parse-rule);
 - piece by piece, with [`make-rule`](#rule-make-rule-rule-head-rule-body-rule-tag-rule-scope)
@@ -117,9 +117,9 @@ its own.
 
 ## Programs
 
-### program, program-rules
+### program, program-rules, program-lattices
 
-**Kind:** macro, class and its reader.
+**Kind:** macro, class and its readers.
 **Syntax:** `(program &body rules)`
 
 The macro gives a program object, which can be held by a variable, a slot or an argument
@@ -129,7 +129,10 @@ of a `:when` or a `:let` is any Lisp expression. It is compiled with the code ar
 may use the variables and functions of that code. A symbol in it that starts with `?` is a
 variable of the rule, unless it is quoted.
 
-`program-rules` gives the list of rules, facts included, in the order written.
+`program-rules` gives the list of rules, facts included, in the order written. A program can also
+say that a relation has [one value for each key](lattices.md), with
+`(:lattice (relation ?argument...) form)` among the rules. `program-lattices` gives a list of
+lists of the name of such a relation, its number of arguments, and its `lattice`.
 
 **Signals:** `malformed-rule`, `unsafe-rule`, `unstratifiable-program` or `no-term-key`, at
 expansion.
@@ -148,9 +151,9 @@ expansion.
 
 ### make-program
 
-**Kind:** function. **Syntax:** `(make-program rules)`
+**Kind:** function. **Syntax:** `(make-program rules &key lattices)`
 
-The program of a list of rules.
+The program of a list of rules. `lattices` is a list like the one that `program-lattices` gives.
 
 **Signals:** `unstratifiable-program`, `argument-error`.
 
@@ -158,7 +161,7 @@ The program of a list of rules.
 
 **Kind:** function. **Syntax:** `(combine-programs &rest programs)`
 
-The program of all the rules of some programs, in order. With it, a program can be spread
+The program of all the rules and lattices of some programs, in order. With it, a program can be spread
 over several files.
 
 **Signals:** `unstratifiable-program`, which programs can be together though none is alone;
