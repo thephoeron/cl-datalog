@@ -4,6 +4,33 @@ All notable changes to cl-datalog are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-26
+
+The whole library reviewed, and the faults corrected that this found. The interface stays as it
+was, and from here on it changes incompatibly only with a new major version.
+
+### Changed
+
+- A sum of floats is exact and rounded once, so it no longer depends on the order of the facts.
+  A rule that isn't trusted could change that order, and so the last digits of a sum that is.
+- `answers`, `map-matches`, `map-facts` and `explain` give copies of strings and vectors of bytes,
+  not the objects in the model.
+- A test in `parse-rule` may have 10,000 calls at most, and each no more arguments than the Lisp
+  allows. A form whose parts are shared could take for ever to parse.
+
+### Fixed
+
+- `ask` and `explain` could call a test with a value that no rule had come to yet, because the
+  question named it, and so signal an error of that test.
+- `update` could keep a fact that no longer followed, in a program with tags, if one atom object
+  stood in two places in a body.
+- `max-seconds` wasn't looked at while facts were passed over that a rule doesn't trust. This was
+  so since 0.1.0, and so were the next four.
+- On SBCL, `program` didn't find a variable behind a comma in a backquoted list.
+- `parse-rule` took a `logic-variable` object inside a test for a constant.
+- `parse-rule` could take for ever, as said above.
+- `add-steps` could signal a `type-error` for a huge count where no limit was set.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

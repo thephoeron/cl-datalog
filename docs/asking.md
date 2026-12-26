@@ -1,8 +1,8 @@
 # Questions and reasons
 
 `answers`, `map-matches` and `explain` ask a finished model, and never change it. The strings and
-vectors of bytes that they give are copies. `ask`
-answers one question without making the whole model.
+vectors of bytes that they give are copies. `ask` answers one question without making the whole
+model.
 
 ### answers
 

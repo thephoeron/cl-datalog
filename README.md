@@ -5,9 +5,9 @@
 
 A Common Lisp DSL for Datalog: the declarative logic programming language
 
-**Status: being built.** [PITCH.md](PITCH.md) has the scope and design,
-[SURVEY.md](SURVEY.md) the prior art, and [BUILD-PLAN.md](BUILD-PLAN.md) the
-milestones and decisions. [CHANGELOG.md](CHANGELOG.md) says what is done.
+[PITCH.md](PITCH.md) has the scope and design, [SURVEY.md](SURVEY.md) the prior
+art, and [BUILD-PLAN.md](BUILD-PLAN.md) the milestones and decisions, all of them
+done. [CHANGELOG.md](CHANGELOG.md) says what came with each version.
 
 ## Use
 
@@ -56,13 +56,11 @@ A program is rules, and an evaluation finds all that follows from them and some 
   derived for those who don't trust it.
 - One question can be answered without finding everything, and a model can say why a fact is in
   it.
-
 - When facts change, a model can be brought up to date without starting again.
 - A relation can keep the best value for each key, such as the shortest distance, with lattices
   of your own or from [hyperlattices](https://github.com/thephoeron/hyperlattices).
 
-The [build plan](BUILD-PLAN.md) says what is left: a review of everything, and 1.0.0. The documentation is in [docs/](docs/index.md), and
-[a guide](docs/guide.md) shows how to evaluate rules written by somebody else.
+The documentation is in [docs/](docs/index.md), and [a guide](docs/guide.md) shows how to evaluate rules written by somebody else.
 
 ## Tests
 
@@ -85,7 +83,7 @@ GitHub Actions runs them on Linux x86-64. Only SBCL has to pass for a run to pas
 | CLISP | 2.49.93+ (Ubuntu's package) | passes |
 | CMUCL | 21f (common-lisp.net binary) | passes |
 
-These are the results for version 0.4.0. LispWorks isn't in CI, and the library is untested there. On Windows,
+These are the results for version 1.0.0. LispWorks isn't in CI, and the library is untested there. On Windows,
 `powershell -NoProfile -ExecutionPolicy Bypass -File tests/tools/run-tests-lispworks.ps1` runs
 the tests with it.
 

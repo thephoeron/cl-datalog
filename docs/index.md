@@ -2,9 +2,9 @@
 
 Datalog DSL for Common Lisp: facts, rules, and all that follows from them.
 
-These pages document version 0.4.0. The
-[build plan](https://github.com/thephoeron/cl-datalog/blob/master/BUILD-PLAN.md)
-says what comes when.
+These pages document version 1.0.0. The
+[changelog](https://github.com/thephoeron/cl-datalog/blob/master/CHANGELOG.md)
+says what came with each version.
 
 | Page | Contents |
 | --- | --- |

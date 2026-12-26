@@ -15,6 +15,10 @@ draft pull request, or on the next one if that is merged first. One pull request
 is open at a time, and history is never rewritten. The survey is done; see
 [SURVEY.md](SURVEY.md).
 
+**All eight milestones are done.** The [changelog](CHANGELOG.md) says what came with each
+version, and [What differs from the plan](#what-differs-from-the-plan) where the library isn't
+as planned.
+
 ## Decisions
 
 **Decided on 2026-12-26,** when Colin approved the plan: each as it was
@@ -295,6 +299,31 @@ What was here before this milestone, against those standards.
 - Confirm branch coverage, or list each branch not reached with the reason.
 - Check the documentation page by page.
 - Set the version to 1.0.0. Colin merges, tags and releases.
+
+## What differs from the plan
+
+- **Tags with negations and aggregates** (F5.1, F5.2) need a third function, `scope-tag`. That a
+  fact isn't there rests on everything a rule trusts, so what follows from it needs a tag that says
+  so. Without one, a source could be seen by those who don't trust it.
+- **`ask`** (F6.1) takes negations and aggregates too, and finds in full only what they look at. It
+  doesn't take tags.
+- **A lattice** (F7.2) can't be used together with tags: the join of two values would need the tag
+  of both, and then hide a value from whoever trusts one of them alone.
+- **A lattice needs no hyperlattices.** `make-lattice` takes any function, and
+  `cl-datalog/lattices` adds those of hyperlattices, version 2.0.0 or later.
+- **Four conditions were added:** `unstratifiable-program`, `unexplained-fact`, `no-term-key` and
+  `unbounded-lattice`.
+
+## What the review found
+
+- **The review** (F8.1) found nine faults, which version 1.0.0 corrects. Each has a test now that
+  finds it when it is put back.
+- **Against logic-backend-datalog 0.8.1,** 32,000 random programs were run by hand on 2026-12-26,
+  with atoms, negations, comparisons, computed values and all four aggregates. Wherever both
+  libraries took a program, both derived the same facts. Where one refused it, the reason was the
+  language: there, `=` can give a value to either side, a sum can add a value from outside, two aggregates
+  that use the same name share that variable, and the elements of an aggregate can't name its
+  result. No refusal among 40,000 random rules had another reason.
 
 [lp]: https://github.com/egao1980/logic-protocol
 [llthw]: https://github.com/thephoeron/LLTHW/blob/469f87c/book/1-01-07-style-guide.md
