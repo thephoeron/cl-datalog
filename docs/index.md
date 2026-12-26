@@ -2,7 +2,7 @@
 
 Datalog DSL for Common Lisp: facts, rules, and all that follows from them.
 
-These pages document version 0.2.0. The
+These pages document version 0.3.0. The
 [build plan](https://github.com/thephoeron/cl-datalog/blob/master/BUILD-PLAN.md)
 says what comes when.
 
@@ -10,7 +10,7 @@ says what comes when.
 | --- | --- |
 | [Rules, programs and values](rules.md) | The language, and rules as data |
 | [Evaluation](evaluation.md) | All that follows, and the limits on finding it |
-| [Questions](asking.md) | What to ask a finished model |
+| [Questions and reasons](asking.md) | What to ask a model, one question alone, and why a fact is there |
 | [Building on cl-datalog](guide.md) | For libraries that evaluate rules written by somebody else |
 | [Conditions](conditions.md) | What the library signals when something is wrong |
 

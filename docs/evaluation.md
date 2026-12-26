@@ -236,3 +236,13 @@ it on every Lisp and puts the tables in the summary of each job. These figures a
 | random graph | 40 | 996 | 0.51 | 2722 | 7.14 | 561441 |
 | random graph | 100 | 8215 | 3.70 | 24153 | | |
 | random graph | 300 | 58227 | 26.00 | 176053 | | |
+
+The same script asks what can be reached from one node, by `evaluate` and then `answers`, and by
+[`ask`](asking.md#ask):
+
+| Graph | Size | Answers | Whole model: ms | steps | ASK: ms | steps |
+| --- | --- | --- | --- | --- | --- | --- |
+| chain | 100 | 50 | 0.94 | 15150 | 0.14 | 204 |
+| chain | 300 | 150 | 10.40 | 135450 | 0.39 | 604 |
+| tree | 10 | 2 | 4.17 | 55302 | 1.45 | 12 |
+| random graph | 300 | 243 | 16.67 | 233682 | 0.66 | 1236 |

@@ -60,3 +60,11 @@ The reader gives the object.
 
 An evaluation took more than was allowed. The readers give what there was too much of
 (`:steps`, `:facts`, `:rounds` or `:seconds`), the limit, and how far it got.
+
+### unexplained-fact, unexplained-fact-fact
+
+**Kind:** condition type and its reader. **Precedence:** `unexplained-fact`,
+`datalog-error`, `error`, `serious-condition`, `condition`, `t`.
+
+[`explain`](asking.md#explain) found no rule that gives a fact of a model now, so a function that
+a rule calls gave something else when the model was made. The reader gives the fact, as a list.

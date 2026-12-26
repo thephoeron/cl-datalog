@@ -39,6 +39,8 @@ A program is rules, and an evaluation finds all that follows from them and some 
 
 (answers *family* '(ancestor "Ada" ?who)) ;; => (("Ada" "Ben") ("Ada" "Cy"))
 (answers *family* '(older ?x ?y)) ;; => (("Ada" "Cy"))
+(proof-premises (explain *family* '(ancestor "Ada" "Cy")))
+;; Two proofs: that Ada is a parent of Ben, and that Ben is an ancestor of Cy.
 ```
 
 - The order of the rules doesn't matter, and recursion needs no care about loops.
@@ -52,8 +54,10 @@ A program is rules, and an evaluation finds all that follows from them and some 
 - Facts can remember where they came from, so that what one source says never changes what is
   derived for those who don't trust it.
 
-It doesn't explain its answers or update a model yet. That is next, as
-[BUILD-PLAN.md](BUILD-PLAN.md) says. The documentation is in [docs/](docs/index.md), and
+- One question can be answered without finding everything, and a model can say why a fact is in
+  it.
+
+It can't update a model yet. That is next, as [BUILD-PLAN.md](BUILD-PLAN.md) says. The documentation is in [docs/](docs/index.md), and
 [a guide](docs/guide.md) shows how to evaluate rules written by somebody else.
 
 ## Tests
