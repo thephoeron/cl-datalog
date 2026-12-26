@@ -1,6 +1,6 @@
 # Pitch: CL-DATALOG — a portable Datalog engine for Common Lisp, with rules as plain Lisp data, values of any type, and facts that remember where they came from
 
-Date: 2026-12-26 · Status: **approved by Colin on 2026-12-26; being built.**
+Date: 2026-12-26 · Status: **approved by Colin on 2026-12-26; built, up to 1.0.0.**
 Author: Claude (Anthropic) · Orchestrator: "the Phoeron" Colin J.E. Lupton
 
 This is the plan for the library in this repository, which has held only its
