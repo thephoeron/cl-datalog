@@ -1,20 +1,39 @@
-;; file: cl-datalog.asd
+;;;; cl-datalog.asd
 
-(in-package :cl-user)
+;;;; Copyright (c) 2015--2026, the cl-datalog Authors.
+;;;; Released under the MIT License. See cl-datalog/LICENSE for more information.
 
-(defpackage cl-datalog-asd
-  (:use :cl :asdf))
-
-(in-package :cl-datalog-asd)
-
-(defsystem cl-datalog
-  :serial t
+(defsystem "cl-datalog"
+  :description "A Common Lisp DSL for Datalog: the declarative logic programming language."
+  :author "Claude (Anthropic)"
+  :maintainer "\"the Phoeron\" Colin J.E. Lupton <thephoeron@protonmail.com>"
   :license "MIT"
-  :version "0.0.1"
-  :author "\"the Phoeron\" Colin J.E. Lupton <sysop@thephoeron.com>"
-  :description "Datalog DSL"
-  :depends-on (:trivial-types)
+  :version (:read-file-form "VERSION")
+  :homepage "https://github.com/thephoeron/cl-datalog"
+  :source-control (:git "https://github.com/thephoeron/cl-datalog.git")
+  :bug-tracker "https://github.com/thephoeron/cl-datalog/issues"
+  :depends-on ()
+  :serial t
+  :pathname "src/"
   :components ((:file "packages")
-               (:file "cl-datalog")))
+               (:file "conditions")
+               (:file "cl-datalog"))
+  :in-order-to ((test-op (test-op "cl-datalog/test"))))
 
-;; EOF
+;;; cl-falsify is not in Quicklisp: clone https://github.com/thephoeron/cl-falsify
+;;; into ~/quicklisp/local-projects/, or anywhere else that ASDF looks, first.
+(defsystem "cl-datalog/test"
+  :description "The cl-falsify tests of CL-DATALOG."
+  :author "Claude (Anthropic)"
+  :maintainer "\"the Phoeron\" Colin J.E. Lupton <thephoeron@protonmail.com>"
+  :license "MIT"
+  :version (:read-file-form "VERSION")
+  :depends-on ("cl-datalog" "cl-falsify")
+  :serial t
+  :pathname "tests/"
+  :components ((:file "packages")
+               (:file "conditions")
+               (:file "cl-datalog"))
+  :perform (test-op (op c)
+             (uiop:symbol-call '#:cl-falsify '#:test-system "CL-DATALOG-TEST:ALL"
+                               :seed 20261226)))
