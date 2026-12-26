@@ -121,14 +121,17 @@ difference."
                 written actual))))
 
 (defun reader-p (symbol)
-  "True if SYMBOL names a reader: a function of one argument whose name starts with that of
-an exported class."
+  "True if SYMBOL names a reader: a generic function with none but reader methods, or, as for
+conditions, a function of one argument whose name starts with that of an exported class."
   (and (not (macro-function symbol))
        (= 1 (length (sb-introspect:function-lambda-list symbol)))
-       (do-external-symbols (class '#:cl-datalog nil)
-         (when (and (find-class class nil)
-                    (prefix-p (format nil "~A-" class) (string symbol)))
-           (return t)))))
+       (or (and (typep (fdefinition symbol) 'standard-generic-function)
+                (every (lambda (m) (typep m 'sb-mop:standard-reader-method))
+                       (sb-mop:generic-function-methods (fdefinition symbol))))
+           (do-external-symbols (class '#:cl-datalog nil)
+             (when (and (find-class class nil)
+                        (prefix-p (format nil "~A-" class) (string symbol)))
+               (return t))))))
 
 (defun check-entries (files)
   "Compare the entries of FILES with what the package exports."

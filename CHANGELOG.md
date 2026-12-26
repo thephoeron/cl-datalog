@@ -4,6 +4,18 @@ All notable changes to cl-datalog are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `program`, a macro that makes a program object out of rules in a Lisp file and checks
+  them when it is expanded.
+- `parse-rule`, which makes a rule out of a list and calls only the operators it is given.
+- Rules, atoms, guards, variables and programs as objects, with `make-rule`, `make-atom`,
+  `make-guard`, `make-logic-variable`, `make-program`, `combine-programs` and readers.
+- `term-key`, a generic function that says when two constants are the same.
+- The conditions `malformed-rule`, `unsafe-rule` and `no-term-key`.
+
 ## [0.0.2] - 2026-12-26
 
 ### Added

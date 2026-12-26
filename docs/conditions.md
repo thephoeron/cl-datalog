@@ -19,3 +19,27 @@ The parent of the others.
 An argument of a function has the wrong type. `argument-error-argument` gives the
 name of the argument, a symbol. As for any `type-error`, `type-error-datum` gives
 the value and `type-error-expected-type` the type.
+
+### malformed-rule, malformed-rule-form, malformed-rule-reason
+
+**Kind:** condition type and its readers. **Precedence:** `malformed-rule`,
+`datalog-error`, `error`, `serious-condition`, `condition`, `t`.
+
+A list doesn't have the form of a rule. The readers give the rule or the part of it that is
+wrong, and a string that says why.
+
+### unsafe-rule, unsafe-rule-rule, unsafe-rule-variables
+
+**Kind:** condition type and its readers. **Precedence:** `unsafe-rule`,
+`datalog-error`, `error`, `serious-condition`, `condition`, `t`.
+
+A variable in the head of a rule or in a test is in no atom of the body, so nothing gives it
+a value. The readers give the rule and a list of those variables.
+
+### no-term-key, no-term-key-object
+
+**Kind:** condition type and its reader. **Precedence:** `no-term-key`,
+`datalog-error`, `error`, `serious-condition`, `condition`, `t`.
+
+An object was used as a constant, and [`term-key`](rules.md#term-key) has no method for it.
+The reader gives the object.
