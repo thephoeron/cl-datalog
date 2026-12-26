@@ -75,7 +75,7 @@ GitHub Actions runs them on Linux x86-64. Only SBCL has to pass for a run to pas
 | CLISP | 2.49.93+ (Ubuntu's package) | passes |
 | CMUCL | 21f (common-lisp.net binary) | passes |
 
-These are the results for version 0.0.4. LispWorks isn't in CI, and the library is untested there.
+These are the results for version 0.1.0. LispWorks isn't in CI, and the library is untested there.
 
 Four scripts run from the root of the repository, on SBCL:
 
