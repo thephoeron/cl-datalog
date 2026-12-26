@@ -39,6 +39,15 @@
   (old 0 :type fixnum)
   (end 0 :type fixnum))
 
+(defun %rule-tag-numbers (rule search)
+  "Two values: the number in the model of SEARCH of the tag of RULE, and that of the tag for all
+that it sees, or NIL if that has no part in what follows from it."
+  (let ((model (%search-model search)) (finished (%search-question search)))
+    (values (%tag-number (rule-tag rule) model finished)
+            (and (%model-visible model) (some #'%looks-at-absence-p (rule-body rule))
+                 (%tag-number (funcall (the function (%model-scope-tag model)) (rule-scope rule))
+                              model finished)))))
+
 (defun %start-question (search)
   "SEARCH, ready for a question to its model, which is finished."
   (let ((model (%search-model search)))
@@ -134,10 +143,11 @@ keep the answer."
 (defun %combined-tag (rule-tag scope-tag search)
   "The number of the tag of what follows from the match that SEARCH is at, by a rule whose tag has
 the number RULE-TAG. SCOPE-TAG is NIL, or the number of a tag to add at the end."
-  (let ((tags (%search-tags search)) (tag rule-tag) (model (%search-model search)))
+  (let ((tags (%search-tags search)) (tag rule-tag) (model (%search-model search))
+        (finished (%search-question search)))
     (dotimes (i (length tags))
-      (setf tag (%combine-tags tag (svref tags i) model)))
-    (if scope-tag (%combine-tags tag scope-tag model) tag)))
+      (setf tag (%combine-tags tag (svref tags i) model finished)))
+    (if scope-tag (%combine-tags tag scope-tag model finished) tag)))
 
 ;;; An atom
 
@@ -393,18 +403,19 @@ the value it has. Go on unless there is no result."
 
 ;;; A body
 
-(defun %known-arguments (atom search)
-  "How many arguments of ATOM have a value at this point of the chain."
-  (count-if (lambda (argument)
-              (or (not (typep argument 'logic-variable)) (%bound-p argument search)))
-            (atom-arguments atom)))
+(defun %known-p (argument bound)
+  "True if ARGUMENT is a constant, or a variable whose name is in the list BOUND."
+  (or (not (typep argument 'logic-variable))
+      (member (logic-variable-name argument) bound :test #'equal)))
 
-(defun %best-atom (atoms search)
-  "The one of ATOMS, a list of lists that start with an atom, to match next: one with every
-argument known, or else the one with the most, and the first of those."
+(defun %best-atom (atoms bound)
+  "The one of ATOMS, a list of lists that start with an atom, to match next, when the variables
+whose names are in BOUND have values: one with every argument known, or else the one with the
+most, and the first of those."
   (let ((best nil) (score -1))
     (dolist (item atoms best)
-      (let* ((atom (first item)) (known (%known-arguments atom search))
+      (let* ((atom (first item))
+             (known (count-if (lambda (a) (%known-p a bound)) (atom-arguments atom)))
              (value (if (= known (length (atom-arguments atom))) most-positive-fixnum known)))
         (when (> value score) (setf best item score value))))))
 
@@ -420,7 +431,7 @@ be matched first."
         (first (find-if #'fourth atoms)) (makers '())
         (bound (mapcar #'make-logic-variable (%search-bound search))))
     (loop while atoms
-          do (let ((item (or first (if naive (first atoms) (%best-atom atoms search)))))
+          do (let ((item (or first (if naive (first atoms) (%best-atom atoms (%search-bound search))))))
                (destructuring-bind (atom position range &optional first) item
                  (declare (ignore first))
                  (push (%compile-atom atom position range (not naive) search) makers)

@@ -25,7 +25,9 @@
                (:file "model")
                (:file "matching")
                (:file "evaluate")
+               (:file "answers")
                (:file "ask")
+               (:file "explain")
                (:file "cl-datalog"))
   :in-order-to ((test-op (test-op "cl-datalog/test"))))
 
@@ -50,6 +52,8 @@
                (:file "strata")
                (:file "asking")
                (:file "tags")
+               (:file "ask")
+               (:file "explain")
                (:file "biscuit"))
   :perform (test-op (op c)
              (uiop:symbol-call '#:cl-falsify '#:test-system "CL-DATALOG-TEST:ALL"

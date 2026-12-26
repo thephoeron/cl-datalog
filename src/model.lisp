@@ -122,19 +122,21 @@ MAX-STEPS or MAX-SECONDS. What the counter was told before holds again afterward
               :documentation "The constants, each with its number.")
    (size :initform 0 :accessor model-size
          :documentation "How many facts there are, those given included.")
+   (given :initform 0 :accessor %model-given
+          :documentation "How many facts were given. They are the first ones.")
    (rounds :initform 0 :accessor model-rounds
            :documentation "How many rounds it took, the last one, which found nothing, included.")
    (steps :initform 0 :accessor model-steps
           :documentation "How many steps it took. A step is one fact compared with one atom.")
    (tags :initform (%make-constants) :reader %model-tags
          :documentation "The tags, each with its number.")
-   (visible :initarg :visible :reader %model-visible
+   (visible :initform nil :initarg :visible :reader %model-visible
             :documentation "The function of a scope and a tag that says whether a rule with that
 scope sees a fact with that tag, or NIL if there are no tags.")
-   (combine :initarg :combine :reader %model-combine
+   (combine :initform nil :initarg :combine :reader %model-combine
             :documentation "The function of two tags that gives the tag of what follows from both,
 or NIL if there are no tags.")
-   (scope-tag :initarg :scope-tag :reader %model-scope-tag
+   (scope-tag :initform nil :initarg :scope-tag :reader %model-scope-tag
               :documentation "The function of a scope that gives a tag for all that a rule with it
 sees, or NIL if no rule needs it.")
    (combined :initform (make-hash-table) :reader %model-combined
@@ -185,19 +187,22 @@ at PLACES as arguments. Return true if it is new."
   (let ((vector (make-array count)))
     (dotimes (i count vector) (setf (svref vector i) i))))
 
-(defun %combine-tags (first second model)
+(defun %combine-tags (first second model finished)
   "The number in MODEL of the tag of what follows from facts with the tags numbered FIRST and
-SECOND."
+SECOND. If MODEL is FINISHED, nothing is added to it, and -1 stands for what it hasn't got."
   (let ((key (%extend-key first second)) (tags (%model-tags model)) (table (%model-combined model)))
-    (or (gethash key table)
-        (setf (gethash key table)
-              (%intern-constant (funcall (the function (%model-combine model))
-                                         (%constant first tags) (%constant second tags))
-                                tags)))))
+    (cond ((gethash key table))
+          (finished -1)
+          (t (setf (gethash key table)
+                   (%intern-constant (funcall (the function (%model-combine model))
+                                              (%constant first tags) (%constant second tags))
+                                     tags))))))
 
-(defun %tag-number (tag model)
-  "The number of TAG in MODEL."
-  (if (%model-visible model) (%intern-constant tag (%model-tags model)) 0))
+(defun %tag-number (tag model &optional finished)
+  "The number of TAG in MODEL. If MODEL is FINISHED and hasn't got it, that is -1."
+  (cond ((not (%model-visible model)) 0)
+        (finished (or (%find-constant tag (%model-tags model)) -1))
+        (t (%intern-constant tag (%model-tags model)))))
 
 (defun %add-given-fact (tag relation arguments model)
   "Add to MODEL the fact with TAG that the relation named RELATION holds of the constants

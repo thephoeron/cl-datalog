@@ -80,6 +80,16 @@
    ;; Questions
    #:answers
    #:map-matches
+   #:ask
+   #:explain
+   #:proof
+   #:proof-fact
+   #:proof-tag
+   #:proof-rule
+   #:proof-bindings
+   #:proof-premises
+   #:unexplained-fact
+   #:unexplained-fact-fact
    ;; Steps
    #:step-counter
    #:make-step-counter
