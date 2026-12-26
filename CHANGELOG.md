@@ -7,7 +7,8 @@ All notable changes to cl-datalog are listed here. The format follows
 ## [1.0.0] - 2026-12-26
 
 The whole library reviewed, and the faults corrected that this found. The interface stays as it
-was, and from here on it changes incompatibly only with a new major version.
+was, and from here on it changes incompatibly only with a new major version. The tests pass on
+LispWorks 8.1.2 for Windows too, where no version had been tested before.
 
 ### Changed
 

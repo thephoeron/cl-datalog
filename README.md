@@ -71,7 +71,8 @@ Quicklisp once, and run `(asdf:test-system "cl-datalog")`.
 Each test makes a claim that could turn out false. One that passes is corroborated,
 not proven.
 
-GitHub Actions runs them on Linux x86-64. Only SBCL has to pass for a run to pass.
+GitHub Actions runs them on Linux x86-64, and only SBCL has to pass for a run to pass. LispWorks
+isn't in CI, so its tests are run by hand.
 
 | Lisp | Version | Result |
 | --- | --- | --- |
@@ -82,10 +83,11 @@ GitHub Actions runs them on Linux x86-64. Only SBCL has to pass for a run to pas
 | Clasp | 3.0.1-432-g90f0ff882 (the developers' nightly Ubuntu 24.04 package) | passes |
 | CLISP | 2.49.93+ (Ubuntu's package) | passes |
 | CMUCL | 21f (common-lisp.net binary) | passes |
+| LispWorks | 8.1.2 (64-bit, on Windows, by hand on 2026-12-26) | passes |
 
-These are the results for version 1.0.0. LispWorks isn't in CI, and the library is untested there. On Windows,
+These are the results for version 1.0.0. On Windows,
 `powershell -NoProfile -ExecutionPolicy Bypass -File tests/tools/run-tests-lispworks.ps1` runs
-the tests with it.
+the tests with LispWorks.
 
 Four scripts run from the root of the repository, on SBCL:
 

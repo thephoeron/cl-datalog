@@ -43,7 +43,7 @@ Datalog that arrives inside the token.
 | Evaluation always ends | **Verified, with a condition** | It does when rules make no new values, as in Biscuit. With computed values it may not ([Krötzsch][modern], section 7.2), so limits apply |
 | A complete Datalog has recursion, stratified negation and aggregation | **Unverified** | The author's reading. D2 and D3 say what comes when |
 | trivial-types is needed | **Disputed** | Nothing uses it, and it failed on CMUCL in baphomet's CI |
-| It all works on LispWorks 8.1 for Windows | **Unverified** | No LispWorks here. See "Portability" |
+| It all works on LispWorks 8.1 for Windows | **Corroborated** | All 148 tests of version 1.0.0 pass on LispWorks 8.1.2, 64-bit, run by hand on 2026-12-26. Unverified when the plan was approved |
 
 ## Design
 
@@ -275,8 +275,8 @@ and a caller who shares a model with a stranger shares every fact in it.
 - Common Lisp alone, with no dependency for the engine. Integers are Lisp
   integers, so nothing depends on the size of a fixnum.
 - CI on SBCL, CCL, ECL, ABCL, Clasp, CLISP and CMUCL; only SBCL has to pass.
-- LispWorks 8.1 is checked by hand by Colin. Nothing here is expected to differ
-  there, but it is untested.
+- LispWorks 8.1 for Windows is checked by hand by Colin. The tests of version
+  1.0.0 pass there.
 - Tests use [cl-falsify](https://github.com/thephoeron/cl-falsify). No other
   library of this project gives a clear advantage in the engine.
 
