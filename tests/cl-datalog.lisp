@@ -72,28 +72,33 @@
     (expect-equal 'malformed-rule (refused-with '(program (p '(1 2)))))
     (expect-equal 'no-term-key (refused-with '(program (p #(1 2)))))))
 
-(defun compile-text (text)
-  "Compile a file that holds TEXT, and return whether it compiled without a warning or an
-error."
+(defun compiles-and-loads-p (text)
+  "True if a file that holds TEXT compiles and loads without a warning or an error."
   (uiop:with-temporary-file (:pathname source :stream out :type "lisp" :direction :output)
     (write-string text out)
     :close-stream
-    (uiop:with-temporary-file (:pathname fasl :type "fasl")
-      (let ((clean t) (*error-output* (make-broadcast-stream))
-            (*standard-output* (make-broadcast-stream)))
-        (handler-bind ((style-warning (lambda (c) (setf clean nil) (muffle-warning c)))
-                       (warning (lambda (c) (setf clean nil) (muffle-warning c))))
-          (multiple-value-bind (output warnings failure)
-              (handler-case (compile-file source :output-file fasl)
-                (error () (values nil t t)))
-            (and output (not warnings) (not failure) clean)))))))
+    (let ((clean t) (output nil) (*error-output* (make-broadcast-stream))
+          (*standard-output* (make-broadcast-stream)))
+      (unwind-protect
+           (handler-case
+               (handler-bind ((warning (lambda (c) (setf clean nil) (muffle-warning c))))
+                 (multiple-value-bind (compiled warnings failure) (compile-file source)
+                   (setf output compiled)
+                   (and output (not warnings) (not failure)
+                        (load output)
+                        clean)))
+             (error () nil))
+        (when (and output (probe-file output)) (delete-file output))))))
+
+;;; ABCL compiles the file with the wrong rule and signals the error only when it is loaded.
 
 (deftest files-with-programs
     (:suite program-macro
-     :claim "A file with a right program compiles with no warning, and one with a wrong rule doesn't")
+     :claim "A file with a right program compiles and loads with no warning, and one with a wrong rule doesn't")
   (flet ((file (rules)
            (format nil "(in-package #:cl-datalog-test)~%(defparameter *compiled-program* ~
                         (program ~A) \"A program.\")~%" rules)))
-    (expect (compile-text (file "(p 1) (:- (r ?x) (p ?x)) (:- (s ?x) (p ?x) (:when (< ?x 2)))")))
-    (expect (not (compile-text (file "(:- (r ?x ?y) (p ?x))"))))
-    (expect (not (compile-text (file "(:- (r ?x) (p ?x) (:when (< ?x ?y)))"))))))
+    (expect (compiles-and-loads-p
+             (file "(p 1) (:- (r ?x) (p ?x)) (:- (s ?x) (p ?x) (:when (< ?x 2)))")))
+    (expect (not (compiles-and-loads-p (file "(:- (r ?x ?y) (p ?x))"))))
+    (expect (not (compiles-and-loads-p (file "(:- (r ?x) (p ?x) (:when (< ?x ?y)))"))))))

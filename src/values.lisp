@@ -27,7 +27,8 @@ not change while a program or a model holds the object."))
 
 (defmethod term-key ((object string))
   "Strings are the same when they have the same characters, letter case included."
-  object)
+  ;; A simple string, because ABCL gives EQUAL strings of other kinds other hash codes.
+  (coerce object 'simple-string))
 
 (defun %byte-vector-p (object)
   "True if OBJECT is a vector made to hold bytes."

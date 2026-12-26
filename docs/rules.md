@@ -40,7 +40,7 @@ its body. Otherwise nothing says what values it may take.
 
 The macro gives a program object, which can be held by a variable, a slot or an argument
 like any other. It checks the rules when it is expanded, so a wrong rule is an error of
-the compiler. The `test` in `(:when test)` is any Lisp expression. It is compiled with
+the compiler, except on ABCL, which signals it when the compiled file is loaded. The `test` in `(:when test)` is any Lisp expression. It is compiled with
 the code around it, and may use the variables and functions of that code. A symbol in it
 that starts with `?` is a variable of the rule, unless it is quoted.
 

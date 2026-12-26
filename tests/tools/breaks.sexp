@@ -21,8 +21,7 @@
   "src/values" "(cons :bytes (map 'string #'code-char object))" "(map 'string #'code-char object)"
   "keys-tell-constants-apart")
  ("strings are the same whatever their letter case"
-  "src/values" "\"Strings are the same when they have the same characters, letter case included.\"
-  object)" "\"\" (string-downcase object))"
+  "src/values" "(coerce object 'simple-string))" "(string-downcase object))"
   "keys-tell-constants-apart")
  ("any vector has a key"
   "src/values" "(if (%byte-vector-p object)
