@@ -7,7 +7,7 @@
 
 (in-package #:cl-datalog)
 
-(defun %variables-of-test (form)
+(defun %variables-of-lisp (form)
   "The symbols in FORM, a Lisp expression, that name variables of a rule, each once, in
 order. What is quoted doesn't count."
   (let ((found '()))
@@ -19,43 +19,51 @@ order. What is quoted doesn't count."
       (walk form))
     (nreverse found)))
 
-(defun %check-element (form)
-  "The part of a body that FORM stands for, for the checks at compile time. Its test is
-never called."
-  (if (and (consp form) (eq (first form) :when))
-      (if (and (%proper-list-p form) (= 2 (length form)))
-          (make-guard (constantly nil)
-                      (loop for symbol in (%variables-of-test (second form))
-                            collect (%parse-variable symbol form))
-                      :description (second form))
-          (%malformed form "~S takes one test" :when))
-      (%parse-element form '())))
-
-(defun %check-rule (form)
-  "The rule that FORM stands for, for the checks at compile time."
-  (if (and (%proper-list-p form) (eq (first form) :-) (rest form))
-      (make-rule (%parse-atom (second form)) (mapcar #'%check-element (cddr form)))
-      (parse-rule form)))
+(defun %lisp-expression (expression form)
+  "What stands for EXPRESSION, any Lisp form in FORM, for the checks at compile time: a function
+that is never called, and the variables."
+  (values (constantly nil)
+          (loop for symbol in (%variables-of-lisp expression)
+                collect (%parse-variable symbol form))))
 
 (defgeneric %expansion (object)
   (:documentation "A form that makes OBJECT, a part of a rule, when it is evaluated.")
   (:method ((object t)) `(quote ,object))
   (:method ((object logic-variable)) `(make-logic-variable ',(logic-variable-name object)))
   (:method ((object datalog-atom))
-    `(make-atom ',(atom-relation object) (list ,@(mapcar #'%expansion (atom-arguments object)))))
+    `(make-atom ',(atom-relation object) ,(%list-expansion (atom-arguments object))))
   (:method ((object guard))
-    (let ((form (guard-description object)))
-      `(make-guard (lambda ,(mapcar #'logic-variable-name (guard-variables object)) ,form)
-                   (list ,@(mapcar #'%expansion (guard-variables object)))
-                   :description ',form)))
+    `(make-guard ,@(%function-expansion (guard-variables object) (guard-description object))))
+  (:method ((object negation)) `(make-negation ,(%expansion (negation-atom object))))
+  (:method ((object computation))
+    `(make-computation ,(%expansion (computation-variable object))
+                       ,@(%function-expansion (computation-variables object)
+                                              (computation-description object))))
+  (:method ((object aggregate))
+    `(make-aggregate ,(aggregate-operation object) ,(%expansion (aggregate-variable object))
+                     ,(and (aggregate-term object) (%expansion (aggregate-term object)))
+                     ,(%list-expansion (aggregate-body object))))
   (:method ((object rule))
-    `(make-rule ,(%expansion (rule-head object)) (list ,@(mapcar #'%expansion (rule-body object))))))
+    `(make-rule ,(%expansion (rule-head object)) ,(%list-expansion (rule-body object)))))
+
+(defun %list-expansion (objects)
+  "A form that makes a list of OBJECTS."
+  `(list ,@(mapcar #'%expansion objects)))
+
+(defun %function-expansion (variables form)
+  "The arguments that give a constructor the function of VARIABLES that FORM, a Lisp expression,
+is the body of."
+  `((lambda ,(mapcar #'logic-variable-name variables) ,form)
+    ,(%list-expansion variables)
+    :description ',form))
 
 (defmacro program (&body rules)
   "The PROGRAM of RULES. A rule is (:- HEAD ELEMENT...), and any other list is a fact. A
 symbol whose name starts with ? is a variable, and any other argument is a constant, which is
-not evaluated. A part of a body is an atom, or (:when FORM), where FORM is a Lisp expression
-over the variables. The rules are checked when the macro is expanded."
-  (let ((checked (mapcar #'%check-rule rules)))
+not evaluated. A part of a body is an atom, (not ATOM), (:when FORM), (:let VARIABLE FORM), or
+an aggregate, as for PARSE-RULE, where FORM is any Lisp expression over the variables. The
+rules are checked when the macro is expanded."
+  (let ((checked (loop for rule in rules
+                       collect (%parse-rule rule #'%lisp-expression nil nil))))
     (make-program checked)
-    `(make-program (list ,@(mapcar #'%expansion checked)))))
+    `(make-program ,(%list-expansion checked))))

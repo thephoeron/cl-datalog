@@ -134,6 +134,9 @@ scope sees a fact with that tag, or NIL if there are no tags.")
    (combine :initarg :combine :reader %model-combine
             :documentation "The function of two tags that gives the tag of what follows from both,
 or NIL if there are no tags.")
+   (scope-tag :initarg :scope-tag :reader %model-scope-tag
+              :documentation "The function of a scope that gives a tag for all that a rule with it
+sees, or NIL if no rule needs it.")
    (combined :initform (make-hash-table) :reader %model-combined
              :documentation "What COMBINE gave, from a key of two numbers to a number.")
    (max-facts :initarg :max-facts :reader %model-max-facts

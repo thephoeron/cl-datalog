@@ -18,6 +18,10 @@
   (scope nil :read-only t)
   ;; True if the model is finished, so that nothing may be added to it.
   (question nil :read-only t)
+  ;; The numbers below this one stand for constants of the model. In a question, computed values
+  ;; that the model hasn't got have the numbers from there on, in a table of their own.
+  (known most-positive-fixnum :type fixnum)
+  (others nil :type (or null %constants))
   ;; For each number of a tag, 1 if the body sees facts with it, 0 if not, or NIL if not known.
   (visible (make-array 8 :initial-element nil) :type simple-vector)
   ;; For each atom of the body, in the order written, the number of the tag of its fact.
@@ -34,6 +38,32 @@
   ;; before this one.
   (old 0 :type fixnum)
   (end 0 :type fixnum))
+
+(defun %start-question (search)
+  "SEARCH, ready for a question to its model, which is finished."
+  (let ((model (%search-model search)))
+    (setf (%search-known search) (%constants-count (%model-constants model))
+          (%search-others search) (%make-constants)
+          (%search-end search) (model-size model)))
+  search)
+
+(defun %number-for (object search)
+  "The number that stands for OBJECT, a computed value, in SEARCH."
+  (let ((constants (%model-constants (%search-model search))))
+    (if (%search-question search)
+        (or (%find-constant object constants)
+            (+ (%search-known search) (%intern-constant object (%search-others search))))
+        (%intern-constant object constants))))
+
+(declaim (inline %value))
+(defun %value (register search)
+  "The constant whose number is in REGISTER of SEARCH."
+  (declare (type fixnum register))
+  (let ((number (svref (%search-registers search) register)) (known (%search-known search)))
+    (declare (type fixnum number))
+    (if (< number known)
+        (%constant number (%model-constants (%search-model search)))
+        (%constant (- number known) (%search-others search)))))
 
 (defun %new-register (search)
   "The number of a register of SEARCH that isn't in use."
@@ -101,12 +131,13 @@ keep the answer."
     (eql 1 (or (and (< tag (length visible)) (svref visible tag))
                (%find-visible tag search)))))
 
-(defun %combined-tag (rule-tag search)
+(defun %combined-tag (rule-tag scope-tag search)
   "The number of the tag of what follows from the match that SEARCH is at, by a rule whose tag has
-the number RULE-TAG."
-  (let ((tags (%search-tags search)) (tag rule-tag))
-    (dotimes (i (length tags) tag)
-      (setf tag (%combine-tags tag (svref tags i) (%search-model search))))))
+the number RULE-TAG. SCOPE-TAG is NIL, or the number of a tag to add at the end."
+  (let ((tags (%search-tags search)) (tag rule-tag) (model (%search-model search)))
+    (dotimes (i (length tags))
+      (setf tag (%combine-tags tag (svref tags i) model)))
+    (if scope-tag (%combine-tags tag scope-tag model) tag)))
 
 ;;; An atom
 
@@ -158,9 +189,9 @@ value, and a list of conses of a column and a register that must agree after tha
 (defun %compile-atom (atom position range indexed search)
   "A function that takes the next closure of the chain and gives the closure that calls it for
 each match of ATOM. It is to be called once the registers of SEARCH are made. POSITION is that
-of ATOM among the atoms of the body. RANGE says which facts to look at: :ALL, :OLD for what was
-known before the last round, or :NEW for what that round found. INDEXED says whether to look
-known values up in an index or to compare every fact with them."
+of ATOM among the atoms of the body, or NIL inside an aggregate. RANGE says which facts to look
+at: :ALL, :OLD for what was known before the last round, or :NEW for what that round found.
+INDEXED says whether to look known values up in an index or to compare every fact with them."
   (multiple-value-bind (columns known taken repeated) (%split-arguments atom search)
     (let* ((tagged (and (%model-visible (%search-model search)) t))
            (relation (%relation-for atom search))
@@ -195,7 +226,7 @@ known values up in an index or to compare every fact with them."
                                           (setf (svref registers (svref targets j))
                                                 (svref row (svref sources j))))
                                         (when (%agree-p row again registers same)
-                                          (when tagged
+                                          (when (and tagged position)
                                             (setf (svref (%search-tags search) position)
                                                   (%row-tag row)))
                                           (funcall next)))))))
@@ -207,28 +238,158 @@ known values up in an index or to compare every fact with them."
                       (let ((rows (%relation-rows relation)))
                         (lambda () (match rows)))))))))))))
 
-;;; A guard
+;;; The other elements
 
-(defun %compile-guard (guard search)
-  "A function that takes the next closure of the chain and gives the closure that calls it where
-GUARD passes."
-  (let ((places (mapcar (lambda (v) (%variable-register v search)) (guard-variables guard)))
-        (function (guard-function guard))
-        (constants (%model-constants (%search-model search))))
-    (declare (type function function))
+(defgeneric %compile-element (element search)
+  (:documentation "A function that takes the next closure of the chain and gives the closure that
+calls it where ELEMENT, which isn't an atom, holds. It is to be called once the registers of
+SEARCH are made."))
+
+(defun %caller (function variables search)
+  "A function of no arguments that calls FUNCTION on the values of VARIABLES in SEARCH."
+  (declare (type function function))
+  (let ((places (loop for v in variables collect (%variable-register v search))))
+    (case (length places)
+      (1 (let ((a (first places)))
+           (lambda () (funcall function (%value a search)))))
+      (2 (let ((a (first places)) (b (second places)))
+           (lambda () (funcall function (%value a search) (%value b search)))))
+      (t (lambda ()
+           (apply function (loop for place in places collect (%value place search))))))))
+
+(defmethod %compile-element ((guard guard) search)
+  "Go on where the function of GUARD returns true."
+  (let ((caller (%caller (guard-function guard) (guard-variables guard) search)))
+    (declare (type function caller))
     (lambda (next)
       (declare (type function next))
-      (let ((registers (%search-registers search)))
-        (flet ((value (place) (%constant (svref registers place) constants)))
-          (declare (inline value))
-          (case (length places)
-            (1 (let ((a (first places)))
-                 (lambda () (when (funcall function (value a)) (funcall next)))))
-            (2 (let ((a (first places)) (b (second places)))
-                 (lambda () (when (funcall function (value a) (value b)) (funcall next)))))
-            (t (lambda ()
-                 (when (apply function (loop for place in places collect (value place)))
-                   (funcall next))))))))))
+      (lambda () (when (funcall caller) (funcall next))))))
+
+(defun %setter (variable search)
+  "A function of an object that gives VARIABLE its number, or, if VARIABLE has a value at this
+point of the chain, compares the two. It returns true unless they differ."
+  (let ((bound (%bound-p variable search)) (register (%variable-register variable search)))
+    (lambda (object)
+      (let ((number (%number-for object search)) (registers (%search-registers search)))
+        (if bound
+            (= (the fixnum number) (the fixnum (svref registers register)))
+            (progn (setf (svref registers register) number) t))))))
+
+(defmethod %compile-element ((computation computation) search)
+  "Give the variable of COMPUTATION its value, or compare it with the one it has."
+  (let ((caller (%caller (computation-function computation) (computation-variables computation)
+                         search))
+        (setter (%setter (computation-variable computation) search)))
+    (declare (type function caller setter))
+    (lambda (next)
+      (declare (type function next))
+      (lambda () (when (funcall setter (funcall caller)) (funcall next))))))
+
+(defmethod %compile-element ((negation negation) search)
+  "Go on where no fact that the body sees matches the atom of NEGATION, whose arguments all have
+values."
+  (multiple-value-bind (columns known) (%split-arguments (negation-atom negation) search)
+    (let* ((model (%search-model search)) (tagged (and (%model-visible model) t))
+           (naive (eq (model-strategy model) :naive)) (counter (%search-counter search))
+           (relation (%relation-for (negation-atom negation) search))
+           (index (and tagged (not naive) (%index-for columns relation search)))
+           (keys (coerce known 'simple-vector)))
+      (multiple-value-bind (tested wanted) (%columns-and-registers (mapcar #'cons columns known))
+        (flet ((key () (%key-of-registers (%search-registers search) keys))
+               (match-in-p (rows)
+                 (loop for i of-type fixnum from 0 below (%rows-count rows)
+                       for row = (svref (%rows-data rows) i)
+                         thereis (and (or (not tagged) (%visible-p (%row-tag row) search))
+                                      (progn (%step counter) t)
+                                      (%agree-p row tested (%search-registers search) wanted)))))
+          (lambda (next)
+            (declare (type function next))
+            (cond (index
+                   (lambda ()
+                     (let ((rows (gethash (key) (%index-table index))))
+                       (unless (and rows (match-in-p rows)) (funcall next)))))
+                  ((or tagged naive)
+                   (lambda ()
+                     (unless (match-in-p (%relation-rows relation)) (funcall next))))
+                  ;; Without tags, the key of the arguments is that of the fact.
+                  (t (lambda ()
+                       (if (gethash (key) (%relation-table relation))
+                           (%step counter)
+                           (funcall next)))))))))))
+
+;;; Aggregates
+
+(defun %rank (number)
+  "What decides between numbers that are = and not the same, so that the order in which they come
+doesn't: rationals first, then the shorter floats, and -0.0 before 0.0."
+  (etypecase number
+    (rational 0)
+    (float (+ (* 2 (float-digits number)) (if (minusp (float-sign number)) 0 1)))))
+
+(defun %less-p (a b)
+  "True if the real number A comes before B."
+  (or (< a b) (and (= a b) (< (%rank a) (%rank b)))))
+
+(defun %accumulator (operation)
+  "Three functions for OPERATION: one that starts anew, one that takes a value, and one that gives
+the result, or NIL if there is none."
+  (let ((result nil))
+    (flet ((best (better-p)
+             (values (lambda () (setf result nil))
+                     (lambda (value)
+                       (%check-argument value 'real operation)
+                       (when (or (null result) (funcall better-p value result))
+                         (setf result value)))
+                     (lambda () result))))
+      (ecase operation
+        (:count (values (lambda () (setf result 0))
+                        (lambda (value) (declare (ignore value)) (incf result))
+                        (lambda () result)))
+        (:sum (values (lambda () (setf result 0))
+                      (lambda (value) (incf result (%check-argument value 'number operation)))
+                      (lambda () result)))
+        (:min (best #'%less-p))
+        (:max (best (lambda (a b) (%less-p b a))))))))
+
+(defun %own-registers (variables search)
+  "The registers of VARIABLES in SEARCH, as a vector."
+  (map 'simple-vector (lambda (v) (%variable-register v search))
+       (remove-duplicates variables :test #'%same-variable-p)))
+
+(defmethod %compile-element ((aggregate aggregate) search)
+  "Give the variable of AGGREGATE the result over all the matches of its body, or compare it with
+the value it has. Go on unless there is no result."
+  (let* ((outer (%search-bound search)) (term (aggregate-term aggregate))
+         (body (aggregate-body aggregate))
+         (makers (%compile-elements body search
+                                    (loop for atom in (%positive-atoms body)
+                                          collect (list atom nil :all))))
+         (own (%own-registers (%variables-in body) search))
+         (register (and term (%variable-register term search)))
+         ;; With tags, two facts can make the same match, which counts once.
+         (tagged (%model-visible (%search-model search))))
+    (setf (%search-bound search) outer)
+    (let ((setter (%setter (aggregate-variable aggregate) search)))
+      (declare (type function setter))
+      (multiple-value-bind (start take result) (%accumulator (aggregate-operation aggregate))
+        (declare (type function start take result))
+        (lambda (next)
+          (declare (type function next))
+          (let* ((seen nil)
+                 (chain (%chain makers
+                                (lambda ()
+                                  (let ((key (and seen (%key-of-registers
+                                                        (%search-registers search) own))))
+                                    (unless (and seen (gethash key seen))
+                                      (when seen (setf (gethash key seen) t))
+                                      (funcall take (and register (%value register search)))))))))
+            (declare (type function chain))
+            (lambda ()
+              (funcall start)
+              (setf seen (and tagged (make-hash-table)))
+              (funcall chain)
+              (let ((value (funcall result)))
+                (when (and value (funcall setter value)) (funcall next))))))))))
 
 ;;; A body
 
@@ -251,26 +412,34 @@ argument known, or else the one with the most, and the first of those."
   "The closure that MAKERS, functions from the next closure to one before it, make of LAST."
   (reduce #'funcall makers :initial-value last :from-end t))
 
+(defun %compile-elements (body search atoms)
+  "A list of functions, for %CHAIN, that match BODY. ATOMS is a list of its atoms, each a list of
+an atom, its position or NIL, and a range. If one has a fourth element that is true, it is to
+be matched first."
+  (let ((naive (eq (model-strategy (%search-model search)) :naive))
+        (first (find-if #'fourth atoms)) (makers '())
+        (bound (mapcar #'make-logic-variable (%search-bound search))))
+    (loop while atoms
+          do (let ((item (or first (if naive (first atoms) (%best-atom atoms search)))))
+               (destructuring-bind (atom position range &optional first) item
+                 (declare (ignore first))
+                 (push (%compile-atom atom position range (not naive) search) makers)
+                 (%bind (%atom-variables atom) search))
+               (setf atoms (remove item atoms) first nil)))
+    (dolist (element (%turns body bound))
+      (push (%compile-element element search) makers)
+      (%bind (%given-variables element) search))
+    (nreverse makers)))
+
 (defun %compile-body (body search &key new)
   "A list of functions, for %CHAIN, that match BODY. The strategy of the model says how. If NEW
 is the position of an atom among those of BODY, that one is matched against the facts of the
 last round alone, and those before it against older ones, so that no match is found twice."
-  (let* ((atoms (loop for atom in (remove-if-not (lambda (e) (typep e 'datalog-atom)) body)
-                      for i from 0
-                      collect (list atom i (cond ((or (null new) (> i new)) :all)
-                                               ((= i new) :new)
-                                               (t :old)))))
-         (naive (eq (model-strategy (%search-model search)) :naive))
-         (first (and new (nth new atoms)))
-         (makers '()))
+  (let ((atoms (loop for atom in (%positive-atoms body)
+                     for i from 0
+                     collect (cond ((or (null new) (> i new)) (list atom i :all))
+                                   ((= i new) (list atom i :new t))
+                                   (t (list atom i :old))))))
     (when (%model-visible (%search-model search))
       (setf (%search-tags search) (make-array (length atoms) :initial-element 0)))
-    (loop while atoms
-          do (let ((item (or first (if naive (first atoms) (%best-atom atoms search)))))
-               (destructuring-bind (atom position range) item
-                 (push (%compile-atom atom position range (not naive) search) makers)
-                 (%bind (%atom-variables atom) search))
-               (setf atoms (remove item atoms) first nil)))
-    (dolist (element body)
-      (when (typep element 'guard) (push (%compile-guard element search) makers)))
-    (nreverse makers)))
+    (%compile-elements body search atoms)))

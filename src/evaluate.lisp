@@ -3,8 +3,9 @@
 ;;;; Copyright (c) 2026, the cl-datalog Authors.
 ;;;; Released under the MIT License. See cl-datalog/LICENSE for more information.
 
-;;;; Finding all that follows, in rounds. In each round the rules see the facts that were known
-;;;; when it began. It ends with a round that finds nothing new.
+;;;; Finding all that follows, one stratum of rules after another, each in rounds. In a round the
+;;;; rules see the facts that were known when it began. A stratum ends with a round that finds
+;;;; nothing new.
 
 (in-package #:cl-datalog)
 
@@ -16,7 +17,7 @@
                (%intern-constant argument (%model-constants model))))))
     (intern-in (rule-head rule))
     (dolist (element (rule-body rule))
-      (when (typep element 'datalog-atom) (intern-in element)))))
+      (mapc #'intern-in (%atoms-in element)))))
 
 (defun %compile-rule (rule model &key new)
   "A function of the places OLD and END that applies RULE to the facts of MODEL, and adds what
@@ -24,6 +25,10 @@ follows. NEW is as for %COMPILE-BODY."
   (let* ((search (%make-search model *counter* (rule-scope rule)))
          (tagged (%model-visible model))
          (tag (%tag-number (rule-tag rule) model))
+         (scope-tag (and tagged (some #'%looks-at-absence-p (rule-body rule))
+                         (%tag-number (funcall (the function (%model-scope-tag model))
+                                               (rule-scope rule))
+                                      model)))
          (makers (%compile-body (rule-body rule) search :new new))
          (head (rule-head rule))
          (relation (%relation-of head model))
@@ -32,7 +37,7 @@ follows. NEW is as for %COMPILE-BODY."
          (registers (%finish-registers search))
          (chain (%chain makers
                         (lambda ()
-                          (%add-fact (if tagged (%combined-tag tag search) 0)
+                          (%add-fact (if tagged (%combined-tag tag scope-tag search) 0)
                                      registers places relation model)))))
     (declare (type function chain))
     (lambda (old end)
@@ -50,8 +55,9 @@ follows. NEW is as for %COMPILE-BODY."
     (%limit-exceeded :rounds limit (1+ (model-rounds model)))))
 
 (defun %evaluate-naively (rules model max-rounds)
-  "Apply every one of RULES to all the facts of MODEL in each round. This is slow and plain, and
-the reference for the other strategy."
+  "Add to MODEL all that follows by RULES, those of one stratum. Apply every one
+of them to all the facts of MODEL in each round. This is slow and plain, and the reference for
+the other strategy."
   (let ((functions (mapcar (lambda (rule) (%compile-rule rule model)) rules)))
     (loop for end = (model-size model)
           do (%check-rounds model max-rounds)
@@ -72,8 +78,7 @@ the reference for the other strategy."
   "A list of a %LATER-RULE for each atom of each of RULES about a relation that RULES add to."
   (let ((growing (mapcar (lambda (rule) (%relation-of (rule-head rule) model)) rules)))
     (loop for rule in rules
-          append (loop for atom in (remove-if-not (lambda (e) (typep e 'datalog-atom))
-                                                  (rule-body rule))
+          append (loop for atom in (%positive-atoms (rule-body rule))
                        for position from 0
                        for relation = (%relation-of atom model)
                        when (member relation growing)
@@ -91,8 +96,8 @@ the reference for the other strategy."
                old end))))
 
 (defun %evaluate-semi-naively (rules model max-rounds)
-  "Apply RULES to all the facts of MODEL once, and from then on only to matches that have a fact
-of the last round in them."
+  "Add to MODEL all that follows by RULES, those of one stratum. Apply them to all the facts of
+MODEL once, and from then on only to matches that have a fact of the last round in them."
   (let ((later (%later-rules rules model)) (old 0) (end (model-size model)))
     (%check-rounds model max-rounds)
     (%start-round model)
@@ -112,16 +117,21 @@ of the last round in them."
     (when (%atom-variables atom) (%malformed (%form fact) "a fact has no variables"))
     (%add-given-fact tag (atom-relation atom) (atom-arguments atom) model)))
 
-(defun %check-tags (rules visible combine)
+(defun %check-tags (rules visible combine scope-tag)
   "Signal an ARGUMENT-ERROR unless VISIBLE and COMBINE are both functions, or both NIL and none
-of RULES has a tag or a scope, which would mean nothing."
-  (when (or visible combine
+of RULES has a tag or a scope, which would mean nothing. SCOPE-TAG must be a function too if
+there are tags and one of RULES has a negation or an aggregate."
+  (when (or visible combine scope-tag
             (some (lambda (r) (and (typep r 'rule) (or (rule-tag r) (rule-scope r)))) rules))
     (%check-argument visible 'function 'tag-visible-p)
-    (%check-argument combine 'function 'combine-tags)))
+    (%check-argument combine 'function 'combine-tags)
+    (when (or scope-tag
+              (some (lambda (r) (and (typep r 'rule) (some #'%looks-at-absence-p (rule-body r))))
+                    rules))
+      (%check-argument scope-tag 'function 'scope-tag))))
 
-(defun evaluate (program facts &key (strategy :semi-naive) tag-visible-p combine-tags counter
-                                 (max-steps 100000000) (max-facts 1000000)
+(defun evaluate (program facts &key (strategy :semi-naive) tag-visible-p combine-tags scope-tag
+                                 counter (max-steps 100000000) (max-facts 1000000)
                                  (max-rounds 1000000) max-seconds)
   "The MODEL of PROGRAM and FACTS: all that follows from them. FACTS is a list of lists of a
 relation and constants, of DATALOG-ATOMs without variables, or of RULEs without a body, which
@@ -129,18 +139,19 @@ may have a tag. STRATEGY is :SEMI-NAIVE, or :NAIVE, which finds the same facts a
 steps. With TAG-VISIBLE-P and COMBINE-TAGS, facts have tags: a rule sees those facts alone for
 which the first, called with the scope of the rule and the tag of the fact, returns true, and
 what follows has the tag that the second makes of two tags, first that of the rule and that of
-the fact for its first atom, and then the result and that of the next. COUNTER is a
-STEP-COUNTER or NIL. Each limit is a number or NIL for none, and LIMIT-EXCEEDED is signaled when
-one is passed."
+the fact for its first atom, and then the result and that of the next. If a rule has a negation
+or an aggregate, SCOPE-TAG must be a function that gives, for the scope of a rule, a tag for all
+that it sees, and that is combined at the end. COUNTER is a STEP-COUNTER or NIL. Each limit is a
+number or NIL for none, and LIMIT-EXCEEDED is signaled when one is passed."
   (%check-argument program 'program 'program)
   (%check-argument strategy '(member :semi-naive :naive) 'strategy)
   (%check-argument max-facts '(or null (integer 0)) 'max-facts)
   (%check-argument max-rounds '(or null (integer 0)) 'max-rounds)
   (%check-tags (append (program-rules program) (%check-list facts 'facts))
-               tag-visible-p combine-tags)
+               tag-visible-p combine-tags scope-tag)
   (let ((model (make-instance 'model :program program :strategy strategy :max-facts max-facts
-                                     :visible tag-visible-p :combine combine-tags))
-        (rules (remove-if-not #'rule-body (program-rules program))))
+                                     :visible tag-visible-p :combine combine-tags
+                                     :scope-tag scope-tag)))
     (%call-counting
      counter max-steps max-seconds
      (lambda (counter)
@@ -148,8 +159,9 @@ one is passed."
          (dolist (fact facts) (%add-fact-from fact model))
          (dolist (rule (program-rules program))
            (if (rule-body rule) (%intern-constants rule model) (%add-fact-from rule model)))
-         (if (eq strategy :naive)
-             (%evaluate-naively rules model max-rounds)
-             (%evaluate-semi-naively rules model max-rounds))
+         (dolist (rules (%program-strata program))
+           (if (eq strategy :naive)
+               (%evaluate-naively rules model max-rounds)
+               (%evaluate-semi-naively rules model max-rounds)))
          (setf (model-steps model) (- (%counter-steps counter) start)))))
     model))

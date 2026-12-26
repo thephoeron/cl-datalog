@@ -14,17 +14,21 @@
         (t (error 'argument-error :datum variable :expected-type 'logic-variable
                                   :argument 'variables))))
 
-(defun %search-model-for (function terms body model scope counter)
-  "Call FUNCTION, for each match of BODY in the finished MODEL, on a vector of numbers and on
-another of the places in it that TERMS, a list of variables and constants, have. What BODY
-trusts is SCOPE, and COUNTER counts the steps."
-  (let* ((search (%make-search model counter scope :question t))
+(defun %ask (function terms body model scope counter)
+  "Call FUNCTION, for each match of BODY in the finished MODEL, on what is searched and on a list
+of the registers in it that TERMS, a list of variables and constants, have. What BODY trusts
+is SCOPE, and COUNTER counts the steps."
+  (declare (type function function))
+  (let* ((search (%start-question (%make-search model counter scope :question t)))
          (makers (%compile-body body search))
-         (places (map 'simple-vector (lambda (term) (%argument-register term search)) terms))
-         (registers (%finish-registers search)))
-    (setf (%search-end search) (model-size model))
-    (funcall (the function (%chain makers (lambda () (funcall function registers places)))))
+         (places (loop for term in terms collect (%argument-register term search))))
+    (%finish-registers search)
+    (funcall (the function (%chain makers (lambda () (funcall function search places)))))
     nil))
+
+(defun %values-at (places search)
+  "A list of the constants whose numbers are in the registers PLACES of SEARCH."
+  (loop for place in places collect (%value place search)))
 
 (defun map-matches (function variables body model
                     &key scope operators counter (max-steps 100000000) max-seconds)
@@ -40,35 +44,27 @@ see. COUNTER, MAX-STEPS and MAX-SECONDS are as for EVALUATE. Return NIL."
          ;; A rule, so that the same checks are made.
          (rule (make-rule (make-atom 'match variables)
                           (loop for element in (%check-list body 'body)
-                                collect (%parse-element element operators))))
-         (constants (%model-constants model)))
+                                collect (%parse-element element (%expressions operators))))))
     (%call-counting
      counter max-steps max-seconds
      (lambda (counter)
-       (%search-model-for (lambda (registers places)
-                            (declare (type simple-vector registers places))
-                            (apply function (loop for place across places
-                                                  collect (%constant (svref registers place)
-                                                                     constants))))
-                          variables (rule-body rule) model scope counter)))))
+       (%ask (lambda (search places) (apply function (%values-at places search)))
+             variables (rule-body rule) model scope counter)))))
 
 (defun answers (model pattern &key scope counter (max-steps 100000000) max-seconds)
   "The facts of MODEL that match PATTERN, an atom, as a list of lists of their arguments, each
 once, in the order in which they were found. PATTERN is an object or a list of a relation, and
 of constants and variables. The other arguments are as for MAP-MATCHES."
   (%check-argument model 'model 'model)
-  (let ((atom (%parse-atom pattern)) (found '()) (seen (make-hash-table))
-        (constants (%model-constants model)))
+  (let ((atom (%parse-atom pattern)) (found '()) (seen (make-hash-table)))
     (%call-counting
      counter max-steps max-seconds
      (lambda (counter)
-       (%search-model-for (lambda (registers places)
-                            (declare (type simple-vector registers places))
-                            (let ((key (%key-of-registers registers places)))
-                              (unless (gethash key seen)
-                                (setf (gethash key seen) t)
-                                (push (loop for place across places
-                                            collect (%constant (svref registers place) constants))
-                                      found))))
-                          (atom-arguments atom) (list atom) model scope counter)))
+       (%ask (lambda (search places)
+               (let ((key (%key-of-registers (%search-registers search)
+                                             (coerce places 'simple-vector))))
+                 (unless (gethash key seen)
+                   (setf (gethash key seen) t)
+                   (push (%values-at places search) found))))
+             (atom-arguments atom) (list atom) model scope counter)))
     (nreverse found)))

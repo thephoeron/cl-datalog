@@ -72,3 +72,12 @@
                      (limit-exceeded-limit condition) (limit-exceeded-kind condition)
                      (limit-exceeded-reached condition))))
   (:documentation "Finding all that follows took more than was allowed."))
+
+(define-condition unstratifiable-program (datalog-error)
+  ((relations :initarg :relations :reader unstratifiable-program-relations
+              :documentation "The names of the relations that form the loop."))
+  (:report (lambda (condition stream)
+             (format stream "What isn't in a relation is needed to know what is in it: ~{~A~^, ~}."
+                     (mapcar #'%briefly (unstratifiable-program-relations condition)))))
+  (:documentation "A relation depends on what isn't in itself, so the program has no one
+meaning."))

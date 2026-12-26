@@ -57,6 +57,38 @@ same variable."))
                 :documentation "Whatever the caller wants to know the guard by."))
   (:documentation "A test in the body of a rule: a Lisp function that must return true."))
 
+(defclass negation ()
+  ((atom :initarg :atom :reader negation-atom
+         :documentation "The DATALOG-ATOM that must have no match."))
+  (:documentation "In the body of a rule: that no fact matches an atom."))
+
+(defclass computation ()
+  ((variable :initarg :variable :reader computation-variable
+             :documentation "The LOGIC-VARIABLE that gets the value.")
+   (function :initarg :function :reader computation-function
+             :documentation "A function of the values of the variables, in order.")
+   (variables :initarg :variables :reader computation-variables
+              :documentation "A list of LOGIC-VARIABLEs.")
+   (description :initarg :description :reader computation-description
+                :documentation "Whatever the caller wants to know the computation by."))
+  (:documentation "In the body of a rule: that a variable has the value a Lisp function gives."))
+
+(defclass aggregate ()
+  ((operation :initarg :operation :reader aggregate-operation
+              :documentation ":COUNT, :SUM, :MIN or :MAX.")
+   (variable :initarg :variable :reader aggregate-variable
+             :documentation "The LOGIC-VARIABLE that gets the result.")
+   (term :initarg :term :reader aggregate-term
+         :documentation "The LOGIC-VARIABLE whose values are added or compared, or NIL to count.")
+   (body :initarg :body :reader aggregate-body
+         :documentation "A list of what must match, like the body of a rule."))
+  (:documentation "In the body of a rule: that a variable has the number, the sum, the least or
+the greatest of the matches of another body."))
+
+(deftype %element ()
+  "What the body of a rule may hold."
+  '(or datalog-atom guard negation computation aggregate))
+
 (defclass rule ()
   ((head :initarg :head :reader rule-head
          :documentation "The DATALOG-ATOM that follows.")
@@ -70,7 +102,10 @@ same variable."))
 
 (defclass program ()
   ((rules :initarg :rules :reader program-rules
-          :documentation "A list of RULEs, facts included, in the order written."))
+          :documentation "A list of RULEs, facts included, in the order written.")
+   (strata :initarg :strata :reader %program-strata
+           :documentation "The rules with a body, as a list of lists to be evaluated in turn, so
+that a relation is complete before anything looks at what isn't in it."))
   (:documentation "Rules that belong together, checked."))
 
 ;;; Printing: as the lists that PARSE-RULE reads.
@@ -86,6 +121,16 @@ same variable."))
   (:method ((object guard))
     (list :when (or (guard-description object)
                     (cons (guard-function object) (mapcar #'%form (guard-variables object))))))
+  (:method ((object negation)) (list 'not (%form (negation-atom object))))
+  (:method ((object computation))
+    (list :let (%form (computation-variable object))
+          (or (computation-description object)
+              (cons (computation-function object)
+                    (mapcar #'%form (computation-variables object))))))
+  (:method ((object aggregate))
+    (append (list (aggregate-operation object) (%form (aggregate-variable object)))
+            (and (aggregate-term object) (list (%form (aggregate-term object))))
+            (mapcar #'%form (aggregate-body object))))
   (:method ((object rule))
     (list* :- (%form (rule-head object)) (mapcar #'%form (rule-body object)))))
 
@@ -97,6 +142,9 @@ same variable."))
   (print-as-form logic-variable)
   (print-as-form datalog-atom)
   (print-as-form guard)
+  (print-as-form negation)
+  (print-as-form computation)
+  (print-as-form aggregate)
   (print-as-form rule))
 
 (defmethod print-object ((object program) stream)
@@ -121,14 +169,47 @@ list of constants and LOGIC-VARIABLEs. A symbol in it is a constant, whatever it
                                       do (term-key argument)
                                     collect (%own-copy argument)))))
 
+(defun %check-variables (variables)
+  "A copy of VARIABLES, or an ARGUMENT-ERROR if it isn't a list of LOGIC-VARIABLEs."
+  (let ((variables (%check-list variables 'variables)))
+    (dolist (variable variables variables)
+      (%check-argument variable 'logic-variable 'variables))))
+
 (defun make-guard (function variables &key description)
   "A test that passes where FUNCTION, called with the values of VARIABLES in order, returns
 true. VARIABLES is a list of LOGIC-VARIABLEs. DESCRIPTION is kept and never looked at."
-  (dolist (variable (%check-list variables 'variables))
-    (%check-argument variable 'logic-variable 'variables))
   (make-instance 'guard :function (%check-argument function 'function 'function)
-                        :variables (copy-list variables)
+                        :variables (%check-variables variables)
                         :description description))
+
+(defun make-negation (atom)
+  "The condition that no fact matches ATOM, a DATALOG-ATOM."
+  (make-instance 'negation :atom (%check-argument atom 'datalog-atom 'atom)))
+
+(defun make-computation (variable function variables &key description)
+  "The condition that VARIABLE, a LOGIC-VARIABLE, has the value that FUNCTION, called with the
+values of VARIABLES in order, returns. DESCRIPTION is kept and never looked at."
+  (make-instance 'computation :variable (%check-argument variable 'logic-variable 'variable)
+                              :function (%check-argument function 'function 'function)
+                              :variables (%check-variables variables)
+                              :description description))
+
+(defun %check-body (body)
+  "A copy of BODY, or an ARGUMENT-ERROR if it isn't a list of parts of a body."
+  (let ((body (%check-list body 'body)))
+    (dolist (element body body) (%check-argument element '%element 'body))))
+
+(defun make-aggregate (operation variable term body)
+  "The condition that VARIABLE, a LOGIC-VARIABLE, has the result of OPERATION over the matches of
+BODY, a list like the body of a rule, with no aggregate in it. OPERATION is :COUNT, and TERM
+is NIL, or it is :SUM, :MIN or :MAX, of the values of the LOGIC-VARIABLE TERM."
+  (%check-argument operation '(member :count :sum :min :max) 'operation)
+  (%check-argument term (if (eq operation :count) 'null 'logic-variable) 'term)
+  (let ((body (%check-body body)))
+    (dolist (element body) (%check-argument element '(not aggregate) 'body))
+    (make-instance 'aggregate :operation operation
+                              :variable (%check-argument variable 'logic-variable 'variable)
+                              :term term :body body)))
 
 (defun %same-variable-p (a b)
   "True if A and B are the same variable of one rule."
@@ -139,46 +220,108 @@ true. VARIABLES is a list of LOGIC-VARIABLEs. DESCRIPTION is kept and never look
   (remove-duplicates (remove-if-not (lambda (a) (typep a 'logic-variable)) (atom-arguments atom))
                      :test #'%same-variable-p :from-end t))
 
-(defgeneric %needed-variables (element)
-  (:documentation "The variables that ELEMENT of a body needs to have a value already.")
-  (:method ((element datalog-atom)) '())
-  (:method ((element guard)) (guard-variables element)))
+;;; The order in which the parts of a body get their turn: first every atom, and then the rest
+;;; as written, but that each waits until the variables it needs have values. A rule in which
+;;; one waits for ever is unsafe.
+
+(defgeneric %needed-variables (element given)
+  (:documentation "The variables that must have values before it is the turn of ELEMENT. GIVEN is a
+list of all those that the body it stands in gives a value.")
+  (:method ((element datalog-atom) given) (declare (ignore given)) '())
+  (:method ((element guard) given) (declare (ignore given)) (guard-variables element))
+  (:method ((element negation) given)
+    (declare (ignore given))
+    (%atom-variables (negation-atom element)))
+  (:method ((element computation) given)
+    (declare (ignore given))
+    (computation-variables element))
+  (:method ((element aggregate) given)
+    ;; The others in it are its own.
+    (intersection (%variables-in (aggregate-body element)) given :test #'%same-variable-p)))
 
 (defgeneric %given-variables (element)
   (:documentation "The variables that ELEMENT of a body gives a value.")
   (:method ((element datalog-atom)) (%atom-variables element))
-  (:method ((element guard)) '()))
+  (:method ((element guard)) '())
+  (:method ((element negation)) '())
+  (:method ((element computation)) (list (computation-variable element)))
+  (:method ((element aggregate)) (list (aggregate-variable element))))
+
+(defun %variables-in (body)
+  "Every variable in BODY that isn't an aggregate's own."
+  (loop for element in body
+        append (%given-variables element) append (%needed-variables element '())))
+
+(defun %positive-atoms (body)
+  "The atoms among the elements of BODY, but for those inside others."
+  (remove-if-not (lambda (element) (typep element 'datalog-atom)) body))
+
+(defun %missing (needed bound)
+  "Those of the variables NEEDED that aren't among BOUND."
+  (remove-if (lambda (v) (member v bound :test #'%same-variable-p)) needed))
+
+(defun %turns (body bound)
+  "The elements of BODY other than atoms, in the order in which each gets its turn, where the
+variables BOUND have values from the start. As second value, the variables that are missing
+if some never do, and as third, all that have values in the end."
+  (let* ((given (append bound (mapcan (lambda (e) (copy-list (%given-variables e))) body)))
+         (bound (append bound (mapcan (lambda (e) (copy-list (%atom-variables e)))
+                                      (%positive-atoms body))))
+         (waiting (remove-if (lambda (e) (typep e 'datalog-atom)) body))
+         (turns '()))
+    (loop
+      (let ((next (find-if (lambda (e) (null (%missing (%needed-variables e given) bound)))
+                           waiting)))
+        (unless next
+          (return (values (nreverse turns)
+                          (%missing (mapcan (lambda (e) (copy-list (%needed-variables e given)))
+                                            waiting)
+                                    bound)
+                          bound)))
+        (push next turns)
+        (setf waiting (remove next waiting :count 1)
+              bound (append (%given-variables next) bound))))))
+
+(defun %unbound-variables (body bound needed)
+  "The variables that nothing gives a value, in BODY and among NEEDED after it, where BOUND have
+values from the start."
+  (multiple-value-bind (turns missing all) (%turns body bound)
+    (append (%missing needed all)
+            missing
+            (loop for element in turns
+                  when (typep element 'aggregate)
+                    append (let ((inner (aggregate-body element)))
+                             (%unbound-variables
+                              inner
+                              (%needed-variables element all)
+                              (and (aggregate-term element) (list (aggregate-term element)))))))))
 
 (defun %check-safety (rule)
   "RULE, if every variable that needs a value gets one. Otherwise signal UNSAFE-RULE."
-  (let* ((given (mapcan (lambda (e) (copy-list (%given-variables e))) (rule-body rule)))
-         (needed (append (%atom-variables (rule-head rule))
-                         (mapcan (lambda (e) (copy-list (%needed-variables e))) (rule-body rule))))
-         (unbound (set-difference needed given :test #'%same-variable-p)))
+  (let ((unbound (%unbound-variables (rule-body rule) '() (%atom-variables (rule-head rule)))))
     (when unbound
       (error 'unsafe-rule :rule rule
-                          :variables (remove-duplicates (remove-if-not (lambda (v) (member v unbound))
-                                                                       needed)
-                                                        :test #'%same-variable-p :from-end t)))
+                          :variables (remove-duplicates unbound :test #'%same-variable-p
+                                                                :from-end t)))
     rule))
 
 (defun make-rule (head body &key tag scope)
-  "The rule that HEAD, a DATALOG-ATOM, follows from BODY, a list of DATALOG-ATOMs and GUARDs.
-With an empty BODY it is a fact. Every variable in HEAD or in a guard must be in an atom of
-BODY, or UNSAFE-RULE is signaled. TAG says where the rule comes from, and SCOPE what it
-trusts. They are for the functions that EVALUATE is given to work with tags."
-  (dolist (element (%check-list body 'body))
-    (%check-argument element '(or datalog-atom guard) 'body))
+  "The rule that HEAD, a DATALOG-ATOM, follows from BODY, a list of objects: DATALOG-ATOM, GUARD,
+NEGATION, COMPUTATION or AGGREGATE. With an empty BODY it is a fact. UNSAFE-RULE is signaled
+unless each variable that is used gets a value: from an atom, a computation or an aggregate
+of BODY. TAG says where the rule comes from, and SCOPE what it trusts. They are for the
+functions that EVALUATE is given to work with tags."
   (%check-safety (make-instance 'rule :head (%check-argument head 'datalog-atom 'head)
-                                      :body (copy-list body)
+                                      :body (%check-body body)
                                       :tag (progn (term-key tag) (%own-copy tag))
                                       :scope scope)))
 
 (defun make-program (rules)
-  "The program of RULES, a list of RULEs."
-  (dolist (rule (%check-list rules 'rules))
-    (%check-safety (%check-argument rule 'rule 'rules)))
-  (make-instance 'program :rules (copy-list rules)))
+  "The program of RULES, a list of RULEs. UNSTRATIFIABLE-PROGRAM is signaled if a relation depends
+on what isn't in itself, by way of a negation or an aggregate."
+  (let ((rules (%check-list rules 'rules)))
+    (dolist (rule rules) (%check-safety (%check-argument rule 'rule 'rules)))
+    (make-instance 'program :rules rules :strata (%strata (remove-if-not #'rule-body rules)))))
 
 (defun combine-programs (&rest programs)
   "The program of all the rules of PROGRAMS, in order."

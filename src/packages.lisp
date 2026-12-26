@@ -20,6 +20,8 @@
    #:unsafe-rule
    #:unsafe-rule-rule
    #:unsafe-rule-variables
+   #:unstratifiable-program
+   #:unstratifiable-program-relations
    #:limit-exceeded
    #:limit-exceeded-kind
    #:limit-exceeded-limit
@@ -39,6 +41,21 @@
    #:guard-function
    #:guard-variables
    #:guard-description
+   #:negation
+   #:make-negation
+   #:negation-atom
+   #:computation
+   #:make-computation
+   #:computation-variable
+   #:computation-function
+   #:computation-variables
+   #:computation-description
+   #:aggregate
+   #:make-aggregate
+   #:aggregate-operation
+   #:aggregate-variable
+   #:aggregate-term
+   #:aggregate-body
    #:rule
    #:make-rule
    #:rule-head
