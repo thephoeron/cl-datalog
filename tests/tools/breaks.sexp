@@ -89,4 +89,93 @@
   "tests-of-the-macro-see-the-code-around-them")
  ("the variables of a test are in the other order"
   "src/cl-datalog" "(nreverse found)" "found"
-  "variables-of-tests-in-the-macro"))
+  "variables-of-tests-in-the-macro")
+ ;; Relations
+ ("the first row from a place on is looked for one too late"
+  "src/relations" "(setf low (1+ middle))" "(setf low (+ 2 middle))"
+  "strategies-agree")
+ ("an index made late misses the rows already there"
+  "src/relations" "(dotimes (i (%rows-count rows) index)
+      (%put-in-index (svref data i) index))" "(progn data index)"
+  "models-are-all-that-follows" "strategies-agree")
+ ("a new row isn't put in the indexes"
+  "src/relations" "(dolist (index (%relation-indexes relation))
+    (%put-in-index row index))" "nil"
+  "strategies-agree" "closures-with-known-sizes")
+ ("keys of two numbers overlap"
+  "src/relations" "(+ (ash key +key-bits+) number)" "(+ (ash key 1) number)"
+  "models-are-all-that-follows")
+ ;; Models
+ ("a limit on steps stops one step late"
+  "src/model" "(when (and limit (> steps limit))" "(when (and limit (> steps (1+ limit)))"
+  "limits-hold-exactly")
+ ("a limit on facts stops one fact early"
+  "src/model" "(when (and limit (>= place limit))" "(when (and limit (>= (1+ place) limit))"
+  "limits-hold-exactly")
+ ("the clock is never looked at"
+  "src/model" "(when (> spent seconds)" "(when (> spent (+ 1000 seconds))"
+  "a-limit-on-time")
+ ("the clock is looked at between rounds alone"
+  "src/model" "(if seconds (+ steps +steps-between-clocks+) (1- (ash 1 62)))" "(1- (ash 1 62))"
+  "a-limit-on-time")
+ ("a fact that is there is added again"
+  "src/model" "(unless (gethash key (%relation-table relation))" "(unless nil"
+  "facts-in-order")
+ ("MAP-FACTS gives the facts relation by relation"
+  "src/model" "(setf (svref all (%row-place row)) (cons relation row))"
+  "(setf (svref all (position 0 all)) (cons relation row))"
+  "facts-in-order")
+ ;; Matching
+ ("a variable twice in one atom may have two values"
+  "src/matching" "(when (%agree-p row again registers same)" "(when t"
+  "models-are-all-that-follows")
+ ("an older atom also sees the facts of the last round"
+  "src/matching" "(if (eq range :old) (%search-old search) (%search-end search))" "(%search-end search)"
+  "no-match-is-found-twice")
+ ("the atom for new facts sees the old ones too"
+  "src/matching" "(if (eq range :new)
+                                            (%first-from (%search-old search) rows)
+                                            0)" "0"
+  "no-match-is-found-twice")
+ ("rules see the facts of their own round"
+  "src/matching" "while (< (%row-place row) end)" "while (< (%row-place row) (+ 2 end))"
+  "strategies-agree" "steps-of-naive-evaluation")
+ ("a step is counted for a match alone"
+  "src/matching" "do (%step counter)
+                                    (when (%agree-p row tested registers wanted)"
+  "do (when (and (%agree-p row tested registers wanted) (progn (%step counter) t))"
+  "steps-of-naive-evaluation")
+ ("naive evaluation picks the order of the atoms itself"
+  "src/matching" "(if naive (first atoms) (%best-atom atoms search))" "(%best-atom atoms search)"
+  "steps-of-naive-evaluation")
+ ("a guard of one variable is taken to pass"
+  "src/matching" "(when (funcall function (value a)) (funcall next))"
+  "(progn (funcall function (value a)) (funcall next))"
+  "models-are-all-that-follows")
+ ("a guard of two variables gets them in the other order"
+  "src/matching" "(funcall function (value a) (value b))" "(funcall function (value b) (value a))"
+  "guards-of-every-size")
+ ("an error in a guard is taken for no match"
+  "src/matching" "(lambda () (when (funcall function (value a)) (funcall next)))"
+  "(lambda () (when (ignore-errors (funcall function (value a))) (funcall next)))"
+  "errors-of-guards-come-through")
+ ;; Evaluation
+ ("semi-naive evaluation looks for new facts of the first atom alone"
+  "src/evaluate" "when (member relation growing)" "when (and (zerop position) (member relation growing))"
+  "strategies-agree" "closures-with-known-sizes")
+ ("semi-naive evaluation stops after the second round"
+  "src/evaluate" "(loop while (< end (model-size model))" "(loop while (and (< end (model-size model)) (< (model-rounds model) 2))"
+  "closures-with-known-sizes")
+ ("a rule whose last new fact is its only one is passed over"
+  "src/evaluate" "(>= (%row-place (svref (%rows-data rows) (1- (%rows-count rows)))) old)"
+  "(> (%row-place (svref (%rows-data rows) (1- (%rows-count rows)))) old)"
+  "strategies-agree" "closures-with-known-sizes")
+ ("naive evaluation applies the first rule alone"
+  "src/evaluate" "(dolist (function functions) (funcall" "(dolist (function (list (first functions))) (funcall"
+  "strategies-agree")
+ ("a limit on rounds lets one more through"
+  "src/evaluate" "(when (and limit (>= (model-rounds model) limit))" "(when (and limit (> (model-rounds model) limit))"
+  "limits-hold-exactly")
+ ("a fact with a variable is taken for one with a symbol"
+  "src/evaluate" "(when (%atom-variables atom)" "(when nil"
+  "arguments-of-evaluate"))
