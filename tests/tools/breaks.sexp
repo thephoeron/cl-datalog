@@ -107,7 +107,8 @@
   "models-are-all-that-follows")
  ;; Models
  ("a limit on steps stops one step late"
-  "src/model" "(when (and limit (> steps limit))" "(when (and limit (> steps (1+ limit)))"
+  "src/model" "(when (and call-limit (> (- steps start) call-limit))"
+  "(when (and call-limit (> (- steps start) (1+ call-limit)))"
   "limits-hold-exactly")
  ("a limit on facts stops one fact early"
   "src/model" "(when (and limit (>= place limit))" "(when (and limit (>= (1+ place) limit))"
@@ -116,7 +117,7 @@
   "src/model" "(when (> spent seconds)" "(when (> spent (+ 1000 seconds))"
   "a-limit-on-time")
  ("the clock is looked at between rounds alone"
-  "src/model" "(if seconds (+ steps +steps-between-clocks+) (1- (ash 1 62)))" "(1- (ash 1 62))"
+  "src/model" "(if seconds (+ steps +steps-between-clocks+) +never+)" "+never+"
   "a-limit-on-time")
  ("a fact that is there is added again"
   "src/model" "(unless (gethash key (%relation-table relation))" "(unless nil"
@@ -142,7 +143,7 @@
   "strategies-agree" "steps-of-naive-evaluation")
  ("a step is counted for a match alone"
   "src/matching" "do (%step counter)
-                                    (when (%agree-p row tested registers wanted)"
+                                      (when (%agree-p row tested registers wanted)"
   "do (when (and (%agree-p row tested registers wanted) (progn (%step counter) t))"
   "steps-of-naive-evaluation")
  ("naive evaluation picks the order of the atoms itself"
@@ -178,4 +179,77 @@
   "limits-hold-exactly")
  ("a fact with a variable is taken for one with a symbol"
   "src/evaluate" "(when (%atom-variables atom)" "(when nil"
-  "arguments-of-evaluate"))
+  "arguments-of-evaluate")
+ ;; Tags
+ ("a body sees every fact, whatever it trusts"
+  "src/matching" "when (or (not tagged) (%visible-p (%row-tag row) search))" "when t"
+  "untrusted-facts-change-nothing" "tagged-models-are-all-that-follows" "a-worked-example-of-tags")
+ ("what a body trusts is looked at after the match, so that its variables have changed"
+  "src/matching" "(when (%agree-p row again registers same)
+                                          (when tagged"
+  "(when (and (%agree-p row again registers same) (%step counter) (or (not tagged) (%visible-p (%row-tag row) search)))
+                                          (when tagged"
+  "samples-of-scopes")
+ ("untrusted facts take steps"
+  "src/matching" "when (or (not tagged) (%visible-p (%row-tag row) search))
+                                   do (%step counter)"
+  "when (progn (%step counter) (or (not tagged) (%visible-p (%row-tag row) search)))
+                                   do (progn)"
+  "samples-of-scopes")
+ ("the answer for one tag is taken for another"
+  "src/matching" "(and (< tag (length visible)) (svref visible tag))"
+  "(and (< tag (length visible)) (svref visible (logand tag 7)))"
+  "tags-of-many-kinds")
+ ("a question sees every fact"
+  "src/ask" "(%make-search model counter scope :question t)" "(%make-search model counter -1 :question t)"
+  "a-worked-example-of-tags" "untrusted-facts-change-nothing")
+ ("what follows has the tag of the rule alone"
+  "src/matching" "(setf tag (%combine-tags tag (svref tags i) (%search-model search)))" "tag"
+  "tagged-models-are-all-that-follows" "untrusted-facts-change-nothing" "order-of-combining")
+ ("what follows doesn't have the tag of the rule"
+  "src/evaluate" "(tag (%tag-number (rule-tag rule) model))" "(tag (%tag-number 0 model))"
+  "tagged-models-are-all-that-follows")
+ ("tags are combined in the other order"
+  "src/model" "(%constant first tags) (%constant second tags)" "(%constant second tags) (%constant first tags)"
+  "order-of-combining")
+ ("the combination of two tags is remembered for the first alone"
+  "src/model" "(let ((key (%extend-key first second)) (tags" "(let ((key first) (tags"
+  "tagged-models-are-all-that-follows" "order-of-combining")
+ ("a tag on a rule that nothing looks at is let through"
+  "src/evaluate" "(some (lambda (r) (and (typep r 'rule) (or (rule-tag r) (rule-scope r)))) rules)" "nil"
+  "tags-need-both-functions")
+ ("MAP-FACTS gives every fact the first tag"
+  "src/model" "(%constant (%row-tag row) (%model-tags model))" "(%constant 0 (%model-tags model))"
+  "one-fact-with-two-tags" "tagged-models-are-all-that-follows")
+ ;; Questions
+ ("ANSWERS gives a fact with two tags twice"
+  "src/ask" "(setf (gethash key seen) t)" "(setf (gethash key seen) nil)"
+  "one-fact-with-two-tags")
+ ("ANSWERS gives the last answer first"
+  "src/ask" "(nreverse found)" "found"
+  "answers-agree-with-the-checker")
+ ("a question adds a relation to the model"
+  "src/matching" "(if (%search-question search)
+        (let" "(if nil
+        (let"
+  "answers-agree-with-the-checker" "matches-agree-with-the-checker" "questions-leave-the-model-alone")
+ ("a question sees all but the last fact"
+  "src/ask" "(setf (%search-end search) (model-size model))" "(setf (%search-end search) (max 0 (1- (model-size model))))"
+  "answers-agree-with-the-checker")
+ ;; Steps
+ ("a counter is never compared with its own limit"
+  "src/model" "(when (and limit (> steps limit)) (%limit-exceeded :steps limit steps))" ""
+  "limits-of-a-shared-counter")
+ ("the limit of a call counts the steps of the calls before it"
+  "src/model" "(when (and call-limit (> (- steps start) call-limit))" "(when (and call-limit (> steps call-limit))"
+  "limits-of-a-shared-counter")
+ ("a call inside another leaves its own limit behind"
+  "src/model" "(setf (%counter-call-limit counter) call-limit
+                (%counter-call-start counter) call-start" "(setf"
+  "calls-inside-calls")
+ ("steps that a guard adds don't count"
+  "src/model" "(min +never+ (+ (%counter-steps *counter*) count))" "(%counter-steps *counter*)"
+  "steps-of-guards" "a-huge-step")
+ ("steps that a guard adds pass a limit unseen"
+  "src/model" "(when (> (%counter-steps *counter*) (%counter-stop *counter*)) (%check-counter *counter*))" "nil"
+  "steps-of-guards" "a-huge-step"))

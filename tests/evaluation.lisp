@@ -215,7 +215,7 @@
                          '((person "Ben") (raining) (person "Ada") (person "Ben")))))
     (let ((facts '((person "Ben") (raining) (person "Ada") ("likes" "Ada" "tea") (glad "Ada"))))
       (expect-equal facts (model-facts model))
-      (map-facts (lambda (relation arguments) (declare (ignore relation))
+      (map-facts (lambda (relation arguments tag) (declare (ignore relation tag))
                    (when arguments (setf (first arguments) :changed)))
                  model)
       (expect-equal facts (model-facts model))))

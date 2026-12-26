@@ -79,5 +79,7 @@
 (defun model-facts (model)
   "Every fact of MODEL, as a list, in order."
   (let ((facts '()))
-    (map-facts (lambda (relation arguments) (push (cons relation arguments) facts)) model)
+    (map-facts (lambda (relation arguments tag) (declare (ignore tag))
+                 (push (cons relation arguments) facts))
+               model)
     (nreverse facts)))
