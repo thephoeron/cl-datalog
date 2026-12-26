@@ -8,7 +8,8 @@ There are three ways to make one:
 - in a Lisp file, with the macro [`program`](#program-program-rules), which checks the
   rules when the file is compiled;
 - from lists that come from elsewhere, with [`parse-rule`](#parse-rule);
-- piece by piece, with [`make-rule`](#rule-make-rule-rule-head-rule-body) and the others,
+- piece by piece, with [`make-rule`](#rule-make-rule-rule-head-rule-body-rule-tag-rule-scope)
+  and the others,
   which is best when names are strings.
 
 Rules and programs are never changed once made, and nothing here interns, reads, evaluates
@@ -83,7 +84,7 @@ over several files.
 
 ### parse-rule
 
-**Kind:** function. **Syntax:** `(parse-rule form &key operators)`
+**Kind:** function. **Syntax:** `(parse-rule form &key operators tag scope)`
 
 The rule that a list stands for, in the language above. The list may come from a stranger:
 a test in it can call only the functions in `operators`, an alist from names, which are
@@ -91,7 +92,8 @@ symbols or strings, to functions. There are none unless you give some. A test is
 constant, a variable, or a list of an operator and tests, nested up to 100 deep. Every
 argument of an operator is evaluated, in order.
 
-The description of a parsed guard is the test as it was written.
+The description of a parsed guard is the test as it was written. `tag` and `scope` are as for
+`make-rule`.
 
 **Signals:** `malformed-rule`, `unsafe-rule` or `no-term-key`; `argument-error` if
 `operators` isn't such an alist.
@@ -111,15 +113,20 @@ The description of a parsed guard is the test as it was written.
 In these functions a symbol like `?x` is a constant like any other. A variable is an
 object, made with `make-logic-variable`.
 
-### rule, make-rule, rule-head, rule-body
+### rule, make-rule, rule-head, rule-body, rule-tag, rule-scope
 
 **Kind:** class, its constructor and its readers.
-**Syntax:** `(make-rule head body)`
+**Syntax:** `(make-rule head body &key tag scope)`
 
 `head` is a `datalog-atom`, and `body` a list of `datalog-atom` and `guard` objects, which
 the readers give back in the same order. With an empty body the rule is a fact.
 
-**Signals:** `unsafe-rule`, `argument-error`.
+`tag` says where the rule or the fact comes from, and is a constant like any other. `scope`
+says what the rule trusts, and can be any object. Both are `nil` unless given, and mean
+something only to the functions that `evaluate` is given to
+[work with tags](evaluation.md#tags-facts-that-remember-where-they-came-from).
+
+**Signals:** `unsafe-rule`, `argument-error`; `no-term-key` for `tag`.
 
 ```lisp
 (let ((file (make-logic-variable "file")))

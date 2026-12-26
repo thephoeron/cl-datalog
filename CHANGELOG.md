@@ -4,6 +4,25 @@ All notable changes to cl-datalog are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+The first release with all that cl-caveat needs.
+
+### Added
+
+- `answers`, which gives the facts that match a pattern, and `map-matches`, which calls a
+  function on each match of a whole body and can be left at the first.
+- Tags: facts that remember where they came from. `evaluate` takes `:tag-visible-p` and
+  `:combine-tags`, `make-rule` and `parse-rule` take `:tag` and `:scope`, and `rule-tag` and
+  `rule-scope` read them.
+- `step-counter`, a count of steps that several calls share, and `add-steps`, with which a
+  guard counts its own work.
+- A guide for libraries that evaluate rules written by somebody else.
+
+### Changed
+
+- `map-facts` calls its function on the tag of each fact too, as a third argument.
+
 ## [0.0.4] - 2026-12-26
 
 ### Added

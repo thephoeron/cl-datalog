@@ -18,8 +18,41 @@ Quicklisp, so clone it where ASDF or Quicklisp looks:
 git clone https://github.com/thephoeron/cl-datalog ~/quicklisp/local-projects/cl-datalog
 ```
 
-Then load it with `(ql:quickload "cl-datalog")`. The documentation is in
-[docs/](docs/index.md).
+Then load it with `(ql:quickload "cl-datalog")`.
+
+A program is rules, and an evaluation finds all that follows from them and some facts:
+
+```lisp
+(use-package '#:cl-datalog)
+
+(defparameter *kinship*
+  (program
+    (:- (ancestor ?x ?y) (parent ?x ?y))
+    (:- (ancestor ?x ?z) (parent ?x ?y) (ancestor ?y ?z))
+    (:- (older ?x ?y) (born ?x ?a) (born ?y ?b) (:when (< ?a ?b))))
+  "Who descends from whom, and who is older.")
+
+(defparameter *family*
+  (evaluate *kinship* '((parent "Ada" "Ben") (parent "Ben" "Cy")
+                        (born "Ada" 1950) (born "Cy" 2001)))
+  "Everything that follows from what we know of the family.")
+
+(answers *family* '(ancestor "Ada" ?who)) ;; => (("Ada" "Ben") ("Ada" "Cy"))
+(answers *family* '(older ?x ?y)) ;; => (("Ada" "Cy"))
+```
+
+- The order of the rules doesn't matter, and recursion needs no care about loops.
+- Rules are checked when the file is compiled, and `:when` holds any Lisp expression.
+- Rules can also be data. One written by a stranger is never interned, read, evaluated or
+  compiled, and every evaluation has limits.
+- A constant can be a number, a string, a symbol, a character, bytes, or an object of a class of
+  yours.
+- Facts can remember where they came from, so that what one source says never changes what is
+  derived for those who don't trust it.
+
+It has no negation, aggregates or computed values yet. They are next, as
+[BUILD-PLAN.md](BUILD-PLAN.md) says. The documentation is in [docs/](docs/index.md), and
+[a guide](docs/guide.md) shows how to evaluate rules written by somebody else.
 
 ## Tests
 
@@ -44,7 +77,7 @@ GitHub Actions runs them on Linux x86-64. Only SBCL has to pass for a run to pas
 
 These are the results for version 0.0.4. LispWorks isn't in CI, and the library is untested there.
 
-Three scripts run from the root of the repository, on SBCL:
+Four scripts run from the root of the repository, on SBCL:
 
 - `sbcl --non-interactive --load tests/tools/coverage.lisp` measures branch coverage
   with sb-cover, and writes a report to `coverage/`.
@@ -53,6 +86,8 @@ Three scripts run from the root of the repository, on SBCL:
   give what it says.
 - `sbcl --non-interactive --load tests/tools/deliberate-breaks.lisp` puts one fault
   after another into the library, and checks that the tests find each.
+- `sbcl --non-interactive --load tests/tools/timings.lisp` times both strategies. It runs on any
+  of these Lisps, and CI puts what it prints in the summary of each job.
 
 ## Authors
 

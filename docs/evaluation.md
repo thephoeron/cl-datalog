@@ -7,11 +7,11 @@ changes, so any number of threads may read it, and evaluate other things, at onc
 ### evaluate
 
 **Kind:** function. **Syntax:** `(evaluate program facts &key (strategy :semi-naive)
-(max-steps 100000000) (max-facts 1000000) (max-rounds 1000000) max-seconds)`
+tag-visible-p combine-tags counter (max-steps 100000000) (max-facts 1000000) (max-rounds 1000000) max-seconds)`
 
 `program` is a [program](rules.md#program-program-rules). `facts` is a list of facts, each a
-list like `(parent "Ada" "Ben")`, or a `datalog-atom` without variables. They are added to
-those in the program.
+list like `(parent "Ada" "Ben")`, a `datalog-atom` without variables, or a `rule` without a
+body, which can have a tag. They are added to those in the program.
 
 **Strategies.** An evaluation goes in rounds. In each, the rules see the facts known when it
 began, and it ends with a round that finds nothing new.
@@ -41,8 +41,14 @@ a little longer than its limit, and a slow test can take as long as it likes.
 
 A program without computed values always ends by itself.
 
+`counter` is a [step counter](#step-counter-make-step-counter-step-counter-steps) that this
+call shares with others, or `nil`. `max-steps` counts the steps of this call alone.
+
 **Tests.** A guard is called once every atom of the body has matched. An error in one ends the
 evaluation and comes through as it is; it is never taken for "no match".
+
+`tag-visible-p` and `combine-tags` are described under
+[Tags](#tags-facts-that-remember-where-they-came-from).
 
 **Signals:** `limit-exceeded`; `malformed-rule` or `no-term-key` for a wrong fact;
 `argument-error`.
@@ -80,12 +86,108 @@ What `evaluate` returns. `model-size` is the number of facts, those given includ
 **Kind:** function. **Syntax:** `(map-facts function model)`
 
 Call `function` on each fact of a model, in the order in which they were found: on the name
-of its relation, and a new list of its arguments. Returns `nil`.
+of its relation, a new list of its arguments, and its tag, which is `nil` if the model has no
+tags. Returns `nil`.
 
 ```lisp
 (let ((all '()))
-  (map-facts (lambda (relation arguments) (push (cons relation arguments) all)) *map*)
-  (first all)) ;; => (reach "Oslo" "Voss")
+  (map-facts (lambda (relation arguments tag) (push (list* tag relation arguments) all)) *map*)
+  (first all)) ;; => (nil reach "Oslo" "Voss")
+```
+
+## Tags: facts that remember where they came from
+
+Give `evaluate` two functions, and each fact has a **tag**: where it came from, how much it is
+trusted, or anything else that can be worked out from the facts it follows from.
+
+- `tag-visible-p` is called with the `scope` of a rule and the tag of a fact, and says whether
+  the rule sees the fact. What a rule doesn't see is passed over before anything else is done
+  with it, and takes no step.
+- `combine-tags` is called with two tags and gives one. What follows from a rule has the tag of
+  the rule, combined with that of the fact for its first atom, the result with that of the
+  next, and so on, in the order in which the atoms were written.
+
+Both must give the same result each time for the same arguments, and the result of `combine-tags`
+must be something that can be a [constant](rules.md#values). The library calls each once for the
+same arguments where it can, and remembers what it gave.
+
+A fact that follows in two ways with two tags is kept twice, once with each. The facts given
+have the tags of the rules they are, or `nil`. A tag or a scope in a program that is evaluated
+without the two functions is an `argument-error`, so that no rule can trust something in vain.
+
+Here the tags are sets of sources, as integers: 1 for us, 2 for Ada and 4 for a stranger. A
+rule sees facts that come from those it trusts alone, and what follows comes from all of them.
+
+```lisp
+(defparameter *access*
+  (make-program
+   (list (parse-rule '(:- (may-read ?who ?file) (owner ?file ?owner) (lets ?owner ?who ?file))
+                     :tag 1 :scope (logior 1 2))))
+  "Who may read what: our rule, which trusts us and Ada.")
+
+(defun access (&rest facts)
+  "Who may read what, by FACTS, lists of a source and a fact."
+  (evaluate *access* (loop for (source fact) in facts collect (parse-rule fact :tag source))
+            :tag-visible-p (lambda (scope tag) (zerop (logandc2 tag scope)))
+            :combine-tags #'logior))
+
+(defparameter *asked*
+  (access '(1 (owner "notes" "Ada")) '(2 (lets "Ada" "Ben" "notes"))
+          '(4 (lets "Ada" "Eve" "notes")))
+  "Eve says that Ada lets her read the notes.")
+
+(answers *asked* '(may-read ?who ?file) :scope 3) ;; => (("Ben" "notes"))
+(answers *asked* '(may-read ?who ?file) :scope 1) ;; => nil
+```
+
+The second question trusts nobody but us, and the answer rests on what Ada said.
+
+With tags and scopes like these, **adding facts or rules from a source changes nothing that is
+seen by whoever doesn't trust that source.** That is what the test
+`untrusted-facts-change-nothing` tries to falsify, with random programs. It depends on the two
+functions: what `combine-tags` gives must be visible only to those who see both of its arguments.
+
+The sets of three sources are ordered like this. A rule that trusts `{1,2}` sees the tags at or
+below it:
+
+```text
+          {1,2,4}
+         /   |   \
+        /    |    \
+    {1,2}  {1,4}  {2,4}
+      |  \ /   \ /  |
+      |   X     X   |
+      |  / \   / \  |
+     {1}    {2}    {4}
+        \    |    /
+         \   |   /
+            { }
+```
+
+## Steps that several calls share
+
+### step-counter, make-step-counter, step-counter-steps
+
+**Kind:** class, its constructor and its reader.
+**Syntax:** `(make-step-counter &key limit)`, `(step-counter-steps step-counter)`
+
+A count of the steps of every call of `evaluate`, `answers` and `map-matches` that it is given
+to. With a `limit`, the call that passes it signals `limit-exceeded`, and so does each one
+after that. Use a counter in one thread at a time.
+
+### add-steps
+
+**Kind:** function. **Syntax:** `(add-steps &optional (count 1))`
+
+Count more steps in the evaluation or the question that is going on in this thread. It is for
+guards, and for functions that `map-matches` calls, whose own work should count. It signals
+`limit-exceeded` if that is too many, does nothing outside of those calls, and returns `nil`.
+
+```lisp
+(let ((counter (make-step-counter :limit 100)))
+  (evaluate (program (:- (even ?x) (number ?x) (:when (progn (add-steps 10) (evenp ?x)))))
+            '((number 1) (number 2)) :counter counter)
+  (step-counter-steps counter)) ;; => 22
 ```
 
 ## How fast it is
