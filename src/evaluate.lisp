@@ -21,14 +21,19 @@
 (defun %compile-rule (rule model &key new)
   "A function of the places OLD and END that applies RULE to the facts of MODEL, and adds what
 follows. NEW is as for %COMPILE-BODY."
-  (let* ((search (%make-search model))
+  (let* ((search (%make-search model *counter* (rule-scope rule)))
+         (tagged (%model-visible model))
+         (tag (%tag-number (rule-tag rule) model))
          (makers (%compile-body (rule-body rule) search :new new))
          (head (rule-head rule))
          (relation (%relation-of head model))
          (places (map 'simple-vector (lambda (a) (%argument-register a search))
                       (atom-arguments head)))
          (registers (%finish-registers search))
-         (chain (%chain makers (lambda () (%add-fact 0 registers places relation model)))))
+         (chain (%chain makers
+                        (lambda ()
+                          (%add-fact (if tagged (%combined-tag tag search) 0)
+                                     registers places relation model)))))
     (declare (type function chain))
     (lambda (old end)
       (setf (%search-old search) old (%search-end search) end)
@@ -37,7 +42,7 @@ follows. NEW is as for %COMPILE-BODY."
 (defun %start-round (model)
   "Count a round of MODEL, and check the limits that a round without steps could pass."
   (incf (model-rounds model))
-  (%check-counter (%model-counter model)))
+  (%check-counter *counter*))
 
 (defun %check-rounds (model limit)
   "Signal LIMIT-EXCEEDED if MODEL needs more rounds than LIMIT."
@@ -98,39 +103,53 @@ of the last round in them."
              (%start-round model)
              (dolist (rule later) (%apply-later-rule rule model old end)))))
 
-(defun %fact-parts (fact)
-  "Two values: the name of the relation of FACT, a list or a DATALOG-ATOM, and its arguments."
-  (let ((atom (if (typep fact 'datalog-atom) fact (%parse-atom fact))))
+(defun %add-fact-from (fact model)
+  "Add to MODEL what FACT, a list, a DATALOG-ATOM or a RULE without a body, says."
+  (multiple-value-bind (atom tag)
+      (cond ((not (typep fact 'rule)) (values (%parse-atom fact) nil))
+            ((rule-body fact) (%malformed (%form fact) "a fact has no body"))
+            (t (values (rule-head fact) (rule-tag fact))))
     (when (%atom-variables atom) (%malformed (%form fact) "a fact has no variables"))
-    (values (atom-relation atom) (atom-arguments atom))))
+    (%add-given-fact tag (atom-relation atom) (atom-arguments atom) model)))
 
-(defun evaluate (program facts &key (strategy :semi-naive) (max-steps 100000000)
-                                 (max-facts 1000000) (max-rounds 1000000) max-seconds)
+(defun %check-tags (rules visible combine)
+  "Signal an ARGUMENT-ERROR unless VISIBLE and COMBINE are both functions, or both NIL and none
+of RULES has a tag or a scope, which would mean nothing."
+  (when (or visible combine
+            (some (lambda (r) (and (typep r 'rule) (or (rule-tag r) (rule-scope r)))) rules))
+    (%check-argument visible 'function 'tag-visible-p)
+    (%check-argument combine 'function 'combine-tags)))
+
+(defun evaluate (program facts &key (strategy :semi-naive) tag-visible-p combine-tags counter
+                                 (max-steps 100000000) (max-facts 1000000)
+                                 (max-rounds 1000000) max-seconds)
   "The MODEL of PROGRAM and FACTS: all that follows from them. FACTS is a list of lists of a
-relation and constants, or of DATALOG-ATOMs without variables. STRATEGY is :SEMI-NAIVE, or
-:NAIVE, which finds the same facts and takes more steps. Each limit is a number or NIL for
-none, and LIMIT-EXCEEDED is signaled when one is passed."
+relation and constants, of DATALOG-ATOMs without variables, or of RULEs without a body, which
+may have a tag. STRATEGY is :SEMI-NAIVE, or :NAIVE, which finds the same facts and takes more
+steps. With TAG-VISIBLE-P and COMBINE-TAGS, facts have tags: a rule sees those facts alone for
+which the first, called with the scope of the rule and the tag of the fact, returns true, and
+what follows has the tag that the second makes of two tags, first that of the rule and that of
+the fact for its first atom, and then the result and that of the next. COUNTER is a
+STEP-COUNTER or NIL. Each limit is a number or NIL for none, and LIMIT-EXCEEDED is signaled when
+one is passed."
   (%check-argument program 'program 'program)
   (%check-argument strategy '(member :semi-naive :naive) 'strategy)
-  (%check-argument max-steps '(or null (integer 0)) 'max-steps)
   (%check-argument max-facts '(or null (integer 0)) 'max-facts)
   (%check-argument max-rounds '(or null (integer 0)) 'max-rounds)
-  (%check-argument max-seconds '(or null (real 0)) 'max-seconds)
-  (let* ((counter (%make-counter max-steps))
-         (model (make-instance 'model :program program :strategy strategy :counter counter
-                                      :max-facts max-facts))
-         (rules (remove-if-not #'rule-body (program-rules program))))
-    (setf (%counter-started counter) (get-internal-real-time)
-          (%counter-seconds counter) max-seconds)
-    (dolist (fact (%check-list facts 'facts))
-      (multiple-value-bind (relation arguments) (%fact-parts fact)
-        (%add-given-fact relation arguments model)))
-    (dolist (rule (program-rules program))
-      (if (rule-body rule)
-          (%intern-constants rule model)
-          (%add-given-fact (atom-relation (rule-head rule)) (atom-arguments (rule-head rule))
-                           model)))
-    (if (eq strategy :naive)
-        (%evaluate-naively rules model max-rounds)
-        (%evaluate-semi-naively rules model max-rounds))
+  (%check-tags (append (program-rules program) (%check-list facts 'facts))
+               tag-visible-p combine-tags)
+  (let ((model (make-instance 'model :program program :strategy strategy :max-facts max-facts
+                                     :visible tag-visible-p :combine combine-tags))
+        (rules (remove-if-not #'rule-body (program-rules program))))
+    (%call-counting
+     counter max-steps max-seconds
+     (lambda (counter)
+       (let ((start (%counter-steps counter)))
+         (dolist (fact facts) (%add-fact-from fact model))
+         (dolist (rule (program-rules program))
+           (if (rule-body rule) (%intern-constants rule model) (%add-fact-from rule model)))
+         (if (eq strategy :naive)
+             (%evaluate-naively rules model max-rounds)
+             (%evaluate-semi-naively rules model max-rounds))
+         (setf (model-steps model) (- (%counter-steps counter) start)))))
     model))

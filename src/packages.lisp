@@ -43,6 +43,8 @@
    #:make-rule
    #:rule-head
    #:rule-body
+   #:rule-tag
+   #:rule-scope
    #:parse-rule
    ;; Programs
    #:program
@@ -57,5 +59,13 @@
    #:model-size
    #:model-steps
    #:model-rounds
-   #:map-facts)
+   #:map-facts
+   ;; Questions
+   #:answers
+   #:map-matches
+   ;; Steps
+   #:step-counter
+   #:make-step-counter
+   #:step-counter-steps
+   #:add-steps)
   (:documentation "Datalog for Common Lisp: facts, rules, and all that follows from them."))

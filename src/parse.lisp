@@ -93,18 +93,24 @@ value of FORM, and the variables in FORM."
         ((keywordp (first form)) (%malformed form "~S means nothing in a body" (first form)))
         (t (%parse-atom form))))
 
-(defun parse-rule (form &key operators)
+(defun %check-operators (operators)
+  "Signal an ARGUMENT-ERROR unless OPERATORS is an alist from names to functions."
+  (dolist (operator (%check-list operators 'operators))
+    (%check-argument operator '(cons %name function) 'operators)))
+
+(defun parse-rule (form &key operators tag scope)
   "The rule that the list FORM stands for: (:- HEAD ELEMENT...), or HEAD alone for a fact. A
 symbol whose name starts with ? is a variable. A part of the body is an atom, or (:when TEST),
 where TEST is a constant, a variable, or a list of an operator and tests. OPERATORS is an
 alist from the names of the operators allowed, strings or symbols, to their functions; with
-none, no test is allowed. MALFORMED-RULE is signaled for anything else."
-  (dolist (operator (%check-list operators 'operators))
-    (%check-argument operator '(cons %name function) 'operators))
+none, no test is allowed. TAG and SCOPE are as for MAKE-RULE. MALFORMED-RULE is signaled for
+anything else."
+  (%check-operators operators)
   (cond ((not (and (consp form) (%proper-list-p form)))
          (%malformed form "a rule is a list"))
-        ((not (eq (first form) :-)) (make-rule (%parse-atom form) '()))
+        ((not (eq (first form) :-)) (make-rule (%parse-atom form) '() :tag tag :scope scope))
         ((null (rest form)) (%malformed form "a rule needs a head"))
         (t (make-rule (%parse-atom (second form))
                       (loop for element in (cddr form)
-                            collect (%parse-element element operators))))))
+                            collect (%parse-element element operators))
+                      :tag tag :scope scope))))

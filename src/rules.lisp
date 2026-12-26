@@ -61,7 +61,11 @@ same variable."))
   ((head :initarg :head :reader rule-head
          :documentation "The DATALOG-ATOM that follows.")
    (body :initarg :body :reader rule-body
-         :documentation "A list of what it follows from, in the order written."))
+         :documentation "A list of what it follows from, in the order written.")
+   (tag :initarg :tag :reader rule-tag
+        :documentation "Where the rule comes from: any constant, or NIL.")
+   (scope :initarg :scope :reader rule-scope
+          :documentation "What the rule trusts: any object, or NIL."))
   (:documentation "What follows, and from what. A rule with no body is a fact."))
 
 (defclass program ()
@@ -158,14 +162,17 @@ true. VARIABLES is a list of LOGIC-VARIABLEs. DESCRIPTION is kept and never look
                                                         :test #'%same-variable-p :from-end t)))
     rule))
 
-(defun make-rule (head body)
+(defun make-rule (head body &key tag scope)
   "The rule that HEAD, a DATALOG-ATOM, follows from BODY, a list of DATALOG-ATOMs and GUARDs.
 With an empty BODY it is a fact. Every variable in HEAD or in a guard must be in an atom of
-BODY, or UNSAFE-RULE is signaled."
+BODY, or UNSAFE-RULE is signaled. TAG says where the rule comes from, and SCOPE what it
+trusts. They are for the functions that EVALUATE is given to work with tags."
   (dolist (element (%check-list body 'body))
     (%check-argument element '(or datalog-atom guard) 'body))
   (%check-safety (make-instance 'rule :head (%check-argument head 'datalog-atom 'head)
-                                      :body (copy-list body))))
+                                      :body (copy-list body)
+                                      :tag (progn (term-key tag) (%own-copy tag))
+                                      :scope scope)))
 
 (defun make-program (rules)
   "The program of RULES, a list of RULEs."

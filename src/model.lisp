@@ -12,15 +12,29 @@
 (defconstant +steps-between-clocks+ 4096
   "How many steps are taken between two looks at the clock.")
 
+(defconstant +never+ (1- (ash 1 62))
+  "A count of steps that nothing reaches.")
+
+(defclass step-counter ()
+  ((counter :initarg :counter :reader %inner-counter :documentation "The %COUNTER inside."))
+  (:documentation "A count of steps that several calls share."))
+
 (defstruct (%counter (:constructor %make-counter (limit)) (:copier nil) (:predicate nil))
   "The steps taken, and what stops them."
   (steps 0 :type (unsigned-byte 62))
-  ;; NIL for none
-  (limit nil :type (or null (integer 0)))
-  ;; The count at which to look at the limits again
+  ;; The count at which to look at the limits again.
   (stop 0 :type (unsigned-byte 62))
-  (started 0 :type (integer 0))
-  (seconds nil :type (or null (real 0))))
+  ;; The most steps in all, or NIL.
+  (limit nil :type (or null (integer 0)))
+  ;; For the call that is counting now: the most steps, or NIL, and the count when it began.
+  (call-limit nil :type (or null (integer 0)))
+  (call-start 0 :type (unsigned-byte 62))
+  ;; The most seconds, or NIL, and the time when it began.
+  (seconds nil :type (or null (real 0)))
+  (started 0 :type (integer 0)))
+
+(defvar *counter* nil
+  "The %COUNTER of the evaluation or the question that is going on in this thread, or NIL.")
 
 (defun %limit-exceeded (kind limit reached)
   "Signal that REACHED is more than the LIMIT on KIND."
@@ -28,15 +42,21 @@
 
 (defun %check-counter (counter)
   "Signal LIMIT-EXCEEDED if COUNTER has passed a limit, and otherwise say when to look next."
-  (let ((steps (%counter-steps counter)) (limit (%counter-limit counter))
-        (seconds (%counter-seconds counter)))
+  (let* ((steps (%counter-steps counter)) (limit (%counter-limit counter))
+         (start (%counter-call-start counter)) (call-limit (%counter-call-limit counter))
+         (seconds (%counter-seconds counter)))
     (when (and limit (> steps limit)) (%limit-exceeded :steps limit steps))
+    (when (and call-limit (> (- steps start) call-limit))
+      (%limit-exceeded :steps call-limit (- steps start)))
     (when seconds
       (let ((spent (/ (- (get-internal-real-time) (%counter-started counter))
                       internal-time-units-per-second)))
         (when (> spent seconds) (%limit-exceeded :seconds seconds (float spent 1d0)))))
-    (let ((next (if seconds (+ steps +steps-between-clocks+) (1- (ash 1 62)))))
-      (setf (%counter-stop counter) (if limit (min limit next) next)))))
+    (setf (%counter-stop counter)
+          (min +never+
+               (or limit +never+)
+               (if call-limit (+ start call-limit) +never+)
+               (if seconds (+ steps +steps-between-clocks+) +never+)))))
 
 (declaim (inline %step))
 (defun %step (counter)
@@ -44,6 +64,51 @@
   (declare (type %counter counter))
   (when (> (incf (%counter-steps counter)) (%counter-stop counter))
     (%check-counter counter)))
+
+(defun make-step-counter (&key limit)
+  "A counter for EVALUATE, ANSWERS and MAP-MATCHES, to count the steps of several calls together.
+LIMIT is the most steps that they may take in all, or NIL for no limit."
+  (make-instance 'step-counter
+                 :counter (%make-counter (%check-argument limit '(or null (integer 0)) 'limit))))
+
+(defun step-counter-steps (step-counter)
+  "How many steps STEP-COUNTER has counted."
+  (%counter-steps (%inner-counter (%check-argument step-counter 'step-counter 'step-counter))))
+
+(defun add-steps (&optional (count 1))
+  "Count COUNT steps more in the evaluation or the question that is going on, and signal
+LIMIT-EXCEEDED if that is too many. For a guard, or a function called by MAP-MATCHES, whose
+work should count too. Elsewhere it does nothing. Return NIL."
+  (%check-argument count '(integer 0) 'count)
+  (when *counter*
+    (setf (%counter-steps *counter*) (min +never+ (+ (%counter-steps *counter*) count)))
+    (when (> (%counter-steps *counter*) (%counter-stop *counter*)) (%check-counter *counter*)))
+  nil)
+
+(defun %call-counting (step-counter max-steps max-seconds function)
+  "Call FUNCTION with a %COUNTER, that of STEP-COUNTER or a new one, that stops it after
+MAX-STEPS or MAX-SECONDS. What the counter was told before holds again afterwards."
+  (%check-argument max-steps '(or null (integer 0)) 'max-steps)
+  (%check-argument max-seconds '(or null (real 0)) 'max-seconds)
+  (%check-argument step-counter '(or null step-counter) 'counter)
+  (let* ((counter (if step-counter (%inner-counter step-counter) (%make-counter nil)))
+         (call-limit (%counter-call-limit counter)) (call-start (%counter-call-start counter))
+         (seconds (%counter-seconds counter)) (started (%counter-started counter)))
+    (setf (%counter-call-limit counter) max-steps
+          (%counter-call-start counter) (%counter-steps counter)
+          (%counter-seconds counter) max-seconds
+          (%counter-started counter) (get-internal-real-time))
+    (multiple-value-prog1
+        (unwind-protect (let ((*counter* counter))
+                          (%check-counter counter)
+                          (funcall function counter))
+          (setf (%counter-call-limit counter) call-limit
+                (%counter-call-start counter) call-start
+                (%counter-seconds counter) seconds
+                (%counter-started counter) started
+                (%counter-stop counter) 0))
+      ;; A call around this one, with the same counter, may have passed its own limit now.
+      (%check-counter counter))))
 
 ;;; Models
 
@@ -59,16 +124,22 @@
          :documentation "How many facts there are, those given included.")
    (rounds :initform 0 :accessor model-rounds
            :documentation "How many rounds it took, the last one, which found nothing, included.")
-   (counter :initarg :counter :reader %model-counter :documentation "The steps it took.")
+   (steps :initform 0 :accessor model-steps
+          :documentation "How many steps it took. A step is one fact compared with one atom.")
+   (tags :initform (%make-constants) :reader %model-tags
+         :documentation "The tags, each with its number.")
+   (visible :initarg :visible :reader %model-visible
+            :documentation "The function of a scope and a tag that says whether a rule with that
+scope sees a fact with that tag, or NIL if there are no tags.")
+   (combine :initarg :combine :reader %model-combine
+            :documentation "The function of two tags that gives the tag of what follows from both,
+or NIL if there are no tags.")
+   (combined :initform (make-hash-table) :reader %model-combined
+             :documentation "What COMBINE gave, from a key of two numbers to a number.")
    (max-facts :initarg :max-facts :reader %model-max-facts
               :documentation "The limit on facts, or NIL."))
   (:documentation "All that follows from a program and some facts. A finished one never
 changes, so any number of threads may read it."))
-
-(defun model-steps (model)
-  "How many steps it took to find the facts of MODEL. A step is one fact compared with one
-atom."
-  (%counter-steps (%model-counter model)))
 
 (defmethod print-object ((object model) stream)
   "How many facts it has."
@@ -111,12 +182,27 @@ at PLACES as arguments. Return true if it is new."
   (let ((vector (make-array count)))
     (dotimes (i count vector) (setf (svref vector i) i))))
 
-(defun %add-given-fact (relation arguments model)
-  "Add to MODEL the fact that the relation named RELATION holds of the constants ARGUMENTS."
+(defun %combine-tags (first second model)
+  "The number in MODEL of the tag of what follows from facts with the tags numbered FIRST and
+SECOND."
+  (let ((key (%extend-key first second)) (tags (%model-tags model)) (table (%model-combined model)))
+    (or (gethash key table)
+        (setf (gethash key table)
+              (%intern-constant (funcall (the function (%model-combine model))
+                                         (%constant first tags) (%constant second tags))
+                                tags)))))
+
+(defun %tag-number (tag model)
+  "The number of TAG in MODEL."
+  (if (%model-visible model) (%intern-constant tag (%model-tags model)) 0))
+
+(defun %add-given-fact (tag relation arguments model)
+  "Add to MODEL the fact with TAG that the relation named RELATION holds of the constants
+ARGUMENTS."
   (let ((numbers (map 'simple-vector
                       (lambda (argument) (%intern-constant argument (%model-constants model)))
                       arguments)))
-    (%add-fact 0 numbers (%counting-vector (length numbers))
+    (%add-fact (%tag-number tag model) numbers (%counting-vector (length numbers))
                (%ensure-relation relation (length numbers) model) model)))
 
 (defun %row-arguments (row model)
@@ -125,8 +211,9 @@ at PLACES as arguments. Return true if it is new."
         collect (%constant (svref row i) (%model-constants model))))
 
 (defun map-facts (function model)
-  "Call FUNCTION on each fact of MODEL: on the name of its relation, and a fresh list of its
-arguments. The order is that in which they were found. Return NIL."
+  "Call FUNCTION on each fact of MODEL: on the name of its relation, a fresh list of its
+arguments, and its tag, which is NIL if the model has no tags. The order is that in which they
+were found. Return NIL."
   (%check-argument function 'function 'function)
   (let ((all (make-array (model-size (%check-argument model 'model 'model)))))
     (loop for relation being the hash-values of (%model-relations model)
@@ -135,4 +222,6 @@ arguments. The order is that in which they were found. Return NIL."
                (let ((row (svref (%rows-data rows) i)))
                  (setf (svref all (%row-place row)) (cons relation row)))))
     (loop for (relation . row) across all
-          do (funcall function (%relation-name relation) (%row-arguments row model)))))
+          do (funcall function (%relation-name relation) (%row-arguments row model)
+                      (and (%model-visible model)
+                           (%constant (%row-tag row) (%model-tags model)))))))

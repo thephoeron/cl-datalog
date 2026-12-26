@@ -9,9 +9,19 @@
 
 (in-package #:cl-datalog)
 
-(defstruct (%search (:constructor %make-search (model)) (:copier nil) (:predicate nil))
+(defstruct (%search (:constructor %make-search (model counter scope &key question))
+                    (:copier nil) (:predicate nil))
   "What the closures of one body share."
   (model nil :type model :read-only t)
+  (counter nil :type %counter :read-only t)
+  ;; What the body trusts, for the functions that work with tags.
+  (scope nil :read-only t)
+  ;; True if the model is finished, so that nothing may be added to it.
+  (question nil :read-only t)
+  ;; For each number of a tag, 1 if the body sees facts with it, 0 if not, or NIL if not known.
+  (visible (make-array 8 :initial-element nil) :type simple-vector)
+  ;; For each atom of the body, in the order written, the number of the tag of its fact.
+  (tags (make-array 0) :type simple-vector)
   (registers (make-array 0) :type simple-vector)
   ;; An alist from the names of variables to their registers.
   (variables '() :type list)
@@ -68,7 +78,54 @@ nothing, if the model hasn't got it."
           do (setf (svref registers register) number))
     (setf (%search-registers search) registers)))
 
+;;; Tags
+
+(defun %find-visible (tag search)
+  "Ask the model's function whether the body of SEARCH sees facts with the tag numbered TAG, and
+keep the answer."
+  (let* ((model (%search-model search)) (visible (%search-visible search)))
+    (when (>= tag (length visible))
+      (setf visible (replace (make-array (* 2 (1+ tag)) :initial-element nil) visible)
+            (%search-visible search) visible))
+    (setf (svref visible tag)
+          (if (funcall (the function (%model-visible model)) (%search-scope search)
+                       (%constant tag (%model-tags model)))
+              1
+              0))))
+
+(declaim (inline %visible-p))
+(defun %visible-p (tag search)
+  "True if the body of SEARCH sees facts with the tag numbered TAG."
+  (declare (type fixnum tag))
+  (let ((visible (%search-visible search)))
+    (eql 1 (or (and (< tag (length visible)) (svref visible tag))
+               (%find-visible tag search)))))
+
+(defun %combined-tag (rule-tag search)
+  "The number of the tag of what follows from the match that SEARCH is at, by a rule whose tag has
+the number RULE-TAG."
+  (let ((tags (%search-tags search)) (tag rule-tag))
+    (dotimes (i (length tags) tag)
+      (setf tag (%combine-tags tag (svref tags i) (%search-model search))))))
+
 ;;; An atom
+
+(defun %relation-for (atom search)
+  "The relation that ATOM is about. If the model is finished and has none, a new one, empty."
+  (let ((model (%search-model search)))
+    (if (%search-question search)
+        (let ((name (atom-relation atom)) (arity (length (atom-arguments atom))))
+          (or (%find-relation name arity model) (%make-relation name arity)))
+        (%relation-of atom model))))
+
+(defun %index-for (columns relation search)
+  "The index of RELATION on COLUMNS, or NIL if every fact had better be compared. A finished
+model isn't given a new one: SEARCH makes one for itself, if it is to be used more than once."
+  (cond ((null columns) nil)
+        ((%search-question search)
+         (or (%find-index columns relation)
+             (and (%search-bound search) (%fill-index (%make-index columns) relation))))
+        (t (%ensure-index columns relation))))
 
 (defun %split-arguments (atom search)
   "How to compare a row with ATOM. Four values: a list of columns whose value is known, a list
@@ -98,17 +155,17 @@ value, and a list of conses of a column and a register that must agree after tha
                (the fixnum (svref registers (svref wanted i))))
       (return nil))))
 
-(defun %compile-atom (atom range indexed search)
-  "Two values that match ATOM against the facts in RANGE: a function that takes the next closure
-of the chain and gives the closure for ATOM, for when the registers are made, and the columns
-of the index it needs, or NIL. RANGE is :ALL, :OLD for what was known before the last round,
-or :NEW for what that round found. INDEXED says whether to look known values up in an index
-or to compare every fact with them."
+(defun %compile-atom (atom position range indexed search)
+  "A function that takes the next closure of the chain and gives the closure that calls it for
+each match of ATOM. It is to be called once the registers of SEARCH are made. POSITION is that
+of ATOM among the atoms of the body. RANGE says which facts to look at: :ALL, :OLD for what was
+known before the last round, or :NEW for what that round found. INDEXED says whether to look
+known values up in an index or to compare every fact with them."
   (multiple-value-bind (columns known taken repeated) (%split-arguments atom search)
-    (let* ((model (%search-model search))
-           (relation (%relation-of atom model))
-           (counter (%model-counter model))
-           (index (and indexed columns (%ensure-index columns relation)))
+    (let* ((tagged (and (%model-visible (%search-model search)) t))
+           (relation (%relation-for atom search))
+           (counter (%search-counter search))
+           (index (and indexed (%index-for columns relation search)))
            (keys (coerce known 'simple-vector)))
       (multiple-value-bind (tested wanted)
           (%columns-and-registers (if index '() (mapcar #'cons columns known)))
@@ -129,13 +186,19 @@ or to compare every fact with them."
                                      below (%rows-count rows)
                                  for row = (svref (%rows-data rows) i)
                                  while (< (%row-place row) end)
-                                 do (%step counter)
-                                    (when (%agree-p row tested registers wanted)
-                                      (dotimes (j (length sources))
-                                        (setf (svref registers (svref targets j))
-                                              (svref row (svref sources j))))
-                                      (when (%agree-p row again registers same)
-                                        (funcall next)))))))
+                                 ;; What the body doesn't trust is passed over before
+                                 ;; anything else is done with it.
+                                 when (or (not tagged) (%visible-p (%row-tag row) search))
+                                   do (%step counter)
+                                      (when (%agree-p row tested registers wanted)
+                                        (dotimes (j (length sources))
+                                          (setf (svref registers (svref targets j))
+                                                (svref row (svref sources j))))
+                                        (when (%agree-p row again registers same)
+                                          (when tagged
+                                            (setf (svref (%search-tags search) position)
+                                                  (%row-tag row)))
+                                          (funcall next)))))))
                   (if index
                       (let ((table (%index-table index)))
                         (lambda ()
@@ -176,11 +239,11 @@ GUARD passes."
             (atom-arguments atom)))
 
 (defun %best-atom (atoms search)
-  "The one of ATOMS, a list of conses of an atom and a range, to match next: one with every
+  "The one of ATOMS, a list of lists that start with an atom, to match next: one with every
 argument known, or else the one with the most, and the first of those."
   (let ((best nil) (score -1))
     (dolist (item atoms best)
-      (let* ((atom (car item)) (known (%known-arguments atom search))
+      (let* ((atom (first item)) (known (%known-arguments atom search))
              (value (if (= known (length (atom-arguments atom))) most-positive-fixnum known)))
         (when (> value score) (setf best item score value))))))
 
@@ -194,16 +257,19 @@ is the position of an atom among those of BODY, that one is matched against the 
 last round alone, and those before it against older ones, so that no match is found twice."
   (let* ((atoms (loop for atom in (remove-if-not (lambda (e) (typep e 'datalog-atom)) body)
                       for i from 0
-                      collect (cons atom (cond ((or (null new) (> i new)) :all)
+                      collect (list atom i (cond ((or (null new) (> i new)) :all)
                                                ((= i new) :new)
                                                (t :old)))))
          (naive (eq (model-strategy (%search-model search)) :naive))
          (first (and new (nth new atoms)))
          (makers '()))
+    (when (%model-visible (%search-model search))
+      (setf (%search-tags search) (make-array (length atoms) :initial-element 0)))
     (loop while atoms
           do (let ((item (or first (if naive (first atoms) (%best-atom atoms search)))))
-               (push (%compile-atom (car item) (cdr item) (not naive) search) makers)
-               (%bind (%atom-variables (car item)) search)
+               (destructuring-bind (atom position range) item
+                 (push (%compile-atom atom position range (not naive) search) makers)
+                 (%bind (%atom-variables atom) search))
                (setf atoms (remove item atoms) first nil)))
     (dolist (element body)
       (when (typep element 'guard) (push (%compile-guard element search) makers)))
