@@ -38,8 +38,8 @@ comment before the merge, or by a word before the milestone it is needed for.
   aggregates, and any other program is refused with the relations that form the
   loop. The other way, the well-founded semantics, gives every program a
   meaning, but adds a third answer, "undefined", that every caller must handle.
-- **D4, how a program is written** (before M2). Your rule is no definers
-  unless you ask, so here are both forms.
+- **D4, how a program is written** (before M2). This project defines no
+  definers unless Colin asks for them, so here are both forms.
 
   ```lisp
   ;; Proposed: a macro that returns a program object.

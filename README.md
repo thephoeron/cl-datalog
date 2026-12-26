@@ -7,3 +7,9 @@
 [![Join the chat at https://gitter.im/thephoeron/cl-datalog](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/thephoeron/cl-datalog?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
 
 A Common Lisp DSL for Datalog: the declarative logic programming language
+
+**Status: planned, with no library code yet.** A plan is proposed for approval:
+[PITCH.md](PITCH.md) (scope and design), [SURVEY.md](SURVEY.md) (prior art)
+and [BUILD-PLAN.md](BUILD-PLAN.md) (milestones and open decisions). Claude
+(Anthropic) wrote the plan; "the Phoeron" Colin J.E. Lupton maintains the
+library.
