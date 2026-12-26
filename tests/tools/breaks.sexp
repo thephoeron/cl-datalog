@@ -183,7 +183,9 @@
   "arguments-of-evaluate")
  ;; Tags
  ("a body sees every fact, whatever it trusts"
-  "src/matching" "when (and (or (not tagged) (%visible-p (%row-tag row) search))" "when (and t"
+  "src/matching" "if (or (and tagged (not (%visible-p (%row-tag row) search)))
+" "if (or nil
+"
   "untrusted-facts-change-nothing" "tagged-models-are-all-that-follows" "a-worked-example-of-tags")
  ("what a body trusts is looked at after the match, so that its variables have changed"
   "src/matching" "(when (%agree-p row again registers same)
@@ -192,11 +194,10 @@
                                           (when (and tagged position)"
   "samples-of-scopes")
  ("untrusted facts take steps"
-  "src/matching" "when (and (or (not tagged) (%visible-p (%row-tag row) search))
-                                           (not (and lattice (%replaced-p row))))
+  "src/matching" "(and lattice (%replaced-p row)))
+                                   do (%pass-over counter)"
+  "(and lattice (%replaced-p row)))
                                    do (%step counter)"
-  "when (progn (%step counter) (or (not tagged) (%visible-p (%row-tag row) search)))
-                                   do (progn lattice)"
   "samples-of-scopes")
  ("the answer for one tag is taken for another"
   "src/matching" "(and (< tag (length visible)) (svref visible tag))"
@@ -251,7 +252,7 @@
                 (%counter-call-start counter) call-start" "(setf"
   "calls-inside-calls")
  ("steps that a guard adds don't count"
-  "src/model" "(min +never+ (+ (%counter-steps *counter*) count))" "(%counter-steps *counter*)"
+  "src/model" "(min +many+ (+ (%counter-steps *counter*) count))" "(%counter-steps *counter*)"
   "steps-of-guards" "a-huge-step")
  ("steps that a guard adds pass a limit unseen"
   "src/model" "(when (> (%counter-steps *counter*) (%counter-stop *counter*)) (%check-counter *counter*))" "nil"
@@ -304,8 +305,8 @@
   "(when (match-in-p (%relation-rows relation)) (funcall next))"
   "models-with-every-element" "what-cannot-be-reached")
  ("a negation sees what its rule doesn't trust"
-  "src/matching" "thereis (and (or (not tagged) (%visible-p (%row-tag row) search))"
-  "thereis (and (or t (%visible-p (%row-tag row) search))"
+  "src/matching" "thereis (cond ((or (and tagged (not (%visible-p (%row-tag row) search)))"
+  "thereis (cond ((or nil"
   "tagged-models-with-every-element" "untrusted-facts-change-nothing-by-their-absence"
   "absence-has-the-tag-of-the-scope")
  ("what follows from what isn't there has no tag for it"
@@ -353,8 +354,9 @@
   "src/matching" "(setf (%search-bound search) outer)" "outer"
   "models-with-every-element")
  ("what isn't a number is left out of a sum"
-  "src/matching" "(incf result (%check-argument value 'number operation))"
-  "(when (numberp value) (incf result value))"
+  "src/matching" "(%check-argument value 'number operation)
+                          (when" "(unless (numberp value) (setf value 0))
+                          (when"
   "what-is-no-number" "models-with-every-element")
  ;; Asking
  ("what a negation looks at isn't found in full"
@@ -463,7 +465,7 @@
  ("the facts looked for again have their old tag looked at"
   "src/matching" "(and (%model-visible (%search-model search)) (not (eq range :elsewhere)))"
   "(and (%model-visible (%search-model search)) t)"
-  "updates-with-tags")
+  "found-again-though-its-rule-does-not-see-it" "updates-with-tags")
  ("the facts looked for again are cut off by their place"
   "src/matching" "(:elsewhere most-positive-fixnum)" "(:elsewhere (%search-end search))"
   "updates-agree-with-evaluation")
@@ -478,7 +480,9 @@
   "(%constant value constants)"
   "models-with-lattices" "shortest-ways")
  ("a value that was replaced is still seen"
-  "src/matching" "(not (and lattice (%replaced-p row)))" "(or t lattice)"
+  "src/matching" "(and lattice (%replaced-p row)))
+" "(and lattice nil))
+"
   "models-with-lattices")
  ("a negation sees values that were replaced"
   "src/matching" "(if (and row (not (%replaced-p row)))" "(if row"
@@ -542,4 +546,44 @@
   "proofs-of-values-after-an-update")
  ("a lattice whose join may be a set is taken"
   "src/lattices" "(unless (typep structure 'hyperlattices:lattice)" "(unless structure"
-  "lattices-from-hyperlattices"))
+  "lattices-from-hyperlattices")
+ ;; Found by a review of the whole
+ ("a value that is asked for counts as one that a rule has found"
+  "src/rules" "unless (typep atom '%wanted)" "unless (null atom)"
+  "asked-values-run-no-tests-early" "functions-are-called-for-what-rules-find")
+ ("a value of the fact to be explained counts as one that a rule has found"
+  "src/matching" "(%turns body (mapcar #'make-logic-variable outside))"
+  "(progn outside (%turns body (mapcar #'make-logic-variable (%search-bound search))))"
+  "asked-values-run-no-tests-early" "functions-are-called-for-what-rules-find")
+ ("floats are added as they come"
+  "src/matching" "(incf real (rational (realpart value)))" "(incf real (realpart value))"
+  "sums-of-floats-change-nothing" "sums-in-any-order")
+ ("a sum has the type of the first float"
+  "src/matching" "(or (null widest) (> (float-digits part) (float-digits widest)))" "(null widest)"
+  "sums-in-any-order")
+ ("the clock isn't looked at for facts that nobody sees"
+  "src/model" "(zerop (mod (incf (%counter-passed counter)) +steps-between-clocks+))" "(null counter)"
+  "facts-that-nobody-sees-take-time")
+ ("steps can be added until they are more than a counter holds"
+  "src/model" "(min +many+ (+" "(min +never+ (+"
+  "huge-steps-without-a-limit")
+ ("a model gives out its own strings"
+  "src/answers" "collect (%own-copy (%value place search))" "collect (%value place search)"
+  "strings-given-out-are-copies")
+ ("MAP-FACTS gives out the strings of the model"
+  "src/model" "collect (%own-copy (%constant (svref row i) (%model-constants model)))"
+  "collect (%constant (svref row i) (%model-constants model))"
+  "strings-given-out-are-copies")
+ ("an update replaces an atom object in every place at once"
+  "src/update" "(append before (list (funcall going element)) after)"
+  "(substitute (funcall going element) element (rule-body rule) :test #'eq)"
+  "one-atom-in-two-places")
+ ("the calls of a test aren't counted"
+  "src/parse" "(> (incf (first calls)) +most-calls+)" "(> (first calls) +most-calls+)"
+  "a-test-with-too-many-calls")
+ ("a variable as an object is a constant in a test"
+  "src/parse" "((or (typep form 'logic-variable) (%variable-symbol-p form))" "((%variable-symbol-p form)"
+  "variables-as-objects-in-tests")
+ ("a comma hides a variable from the macro"
+  "src/cl-datalog" "#+sbcl ((sb-int:comma-p form) (walk (sb-int:comma-expr form)))" ""
+  "variables-behind-a-comma"))

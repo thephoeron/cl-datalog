@@ -331,3 +331,22 @@
       (map-matches (lambda (n) (push n counts)) '(?n) '((:count ?n (q ?x))) model)
       (expect-equal '(0 9) counts))
     (expect-equal 3 (model-size model))))
+
+(deftest sums-in-any-order
+    (:suite strata :trials 200 :evidence (:max-failure-rate 1/60)
+     :claim "A sum is the float nearest to the exact one, whatever the order")
+  (with-factors ((values (list-of (one-of '(1 1/3 1f0 0.1f0 1d0 0.1d0 1d16 -1d16 -0.1d0 #c(1 2) #c(0.1d0 -2)))
+                                  :min-length 1 :max-length 6))
+                 (seed (integers 0 1000000)))
+    (let* ((program (program (:- (s ?s) (:sum ?s ?x (p ?i ?x)))))
+           (facts (loop for v in values for i from 0 collect (list 'p i v)))
+           (sum (first (first (found program facts '(s ?s)))))
+           (exact (reduce #'+ (mapcar (lambda (v) (complex (rational (realpart v)) (rational (imagpart v))))
+                                      values)))
+           (floats (remove-if-not #'floatp (append (mapcar #'realpart values) (mapcar #'imagpart values)))))
+      (expect-equal (list (list sum)) (found program (shuffle facts (make-prng seed)) '(s ?s)))
+      (if floats
+          (let ((widest (first (sort floats #'> :key #'float-digits))))
+            (expect-equal (float (realpart exact) widest) (realpart sum))
+            (expect-equal (float (imagpart exact) widest) (if (complexp sum) (imagpart sum) (float 0 widest))))
+          (expect-equal exact sum)))))

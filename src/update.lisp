@@ -70,10 +70,15 @@ Facts of relations with one of LATTICES don't come into this: if one may go, all
                  (make-rule (funcall going (rule-head rule)) body
                             :tag (rule-tag rule) :scope (rule-scope rule))))
           (when (%whole-p rule changed lattices) (push (with-body (rule-body rule)) all))
-          (dolist (atom (%positive-atoms (rule-body rule)))
-            (when (and (gethash (%relation-key atom) changed) (not (%lattice-of atom lattices)))
-              (push (with-body (substitute (funcall going atom) atom (rule-body rule) :test #'eq))
-                    by-others))))))))
+          (loop for (element . after) on (rule-body rule)
+                for before = '() then (append before (list last))
+                for last = element
+                do (when (and (typep element 'datalog-atom)
+                              (gethash (%relation-key element) changed)
+                              (not (%lattice-of element lattices)))
+                     ;; One place at a time, also if an object stands in several.
+                     (push (with-body (append before (list (funcall going element)) after))
+                           by-others))))))))
 
 (defun %model-beside (model)
   "A model with the facts of MODEL, to which others can be added, but none to a relation of

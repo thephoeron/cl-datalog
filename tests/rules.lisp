@@ -340,3 +340,39 @@
     (expect-equal (append (program-rules b) (program-rules a) (program-rules b))
                   (program-rules (combine-programs b a b)))
     (expect-equal '() (program-rules (combine-programs)))))
+
+(deftest tests-with-shared-parts
+    (:suite rules :claim "A test whose parts are shared is refused before it takes long")
+  (let ((test 1))
+    (loop repeat 60 do (setf test (list 'and* test test)))
+    (expect-signals malformed-rule (parse-rule (list :- '(p) (list :when test))
+                                               :operators *operators*))))
+
+(deftest a-test-with-too-many-calls
+    (:suite rules :claim "A test may have 10000 calls and no more")
+  ;; None has more than 30 arguments, since a Lisp may allow as few as 50.
+  (labels ((test-of (calls)
+             (cons 'and* (loop with left = (1- calls)
+                               for places from 30 downto 1
+                               while (plusp left)
+                               collect (let ((part (ceiling left places)))
+                                         (decf left part)
+                                         (test-of part)))))
+           (parse (calls) (parse-rule (list :- '(p) (list :when (test-of calls)))
+                                      :operators *operators*)))
+    (expect (typep (parse 10000) 'rule))
+    (expect-signals malformed-rule (parse 10001))
+    (expect-signals malformed-rule
+                    (parse-rule (list :- '(p) (list :when (circular 'and* 1)))
+                                :operators *operators*))))
+
+(deftest variables-as-objects-in-tests
+    (:suite rules :claim "A variable that is an object is a variable in a test and in a computation too")
+  (let* ((x (make-logic-variable "x")) (y (make-logic-variable "y"))
+         (rule (parse-rule (list :- (list 'h x y) (list 'p x) (list :when (list '< x 3))
+                                 (list :let y (list 'and* x x)))
+                           :operators *operators*)))
+    (expect-equal (list x) (guard-variables (second (rule-body rule))))
+    (expect (funcall (guard-function (second (rule-body rule))) 2))
+    (expect (not (funcall (guard-function (second (rule-body rule))) 3)))
+    (expect-equal '(5 5) (funcall (computation-function (third (rule-body rule))) 5))))

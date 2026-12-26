@@ -1,6 +1,7 @@
 # Questions and reasons
 
-`answers`, `map-matches` and `explain` ask a finished model, and never change it. `ask`
+`answers`, `map-matches` and `explain` ask a finished model, and never change it. The strings and
+vectors of bytes that they give are copies. `ask`
 answers one question without making the whole model.
 
 ### answers
@@ -16,7 +17,8 @@ If the model has [tags](evaluation.md#tags-facts-that-remember-where-they-came-f
 sees what a rule with the scope `scope` would see. `counter`, `max-steps` and `max-seconds` are
 as for [`evaluate`](evaluation.md#evaluate).
 
-**Signals:** `malformed-rule`, `argument-error`, `limit-exceeded`.
+**Signals:** `malformed-rule`, `argument-error`, `limit-exceeded`; `no-term-key` for something
+in the pattern that can't be a constant.
 
 ```lisp
 (use-package '#:cl-datalog)

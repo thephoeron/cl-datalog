@@ -136,6 +136,25 @@ CONTENTS of one that EVALUATE makes of all the facts then, for each of CHANGES, 
     (loop for relation being the hash-values of (cl-datalog::%model-relations model)
           do (expect-equal '() (cl-datalog::%relation-indexes relation)))))
 
+(deftest one-atom-in-two-places
+    (:suite updates :claim "With tags, a match of two facts goes with either, also if one object is both atoms")
+  (let* ((x (make-logic-variable "x")) (atom (make-atom 'p (list x)))
+         (rule (make-rule (make-atom 'h (list x)) (list atom atom) :tag 8 :scope 7))
+         (facts '((1 p 1) (2 p 1))))
+    (flet ((facts-of (facts) (tagged-facts (evaluate-tagged (list rule) (mapcar #'fact-object facts)))))
+      (loop for (gone left) in (list facts (reverse facts))
+            do (expect (same-set-p (facts-of (list left))
+                                   (tagged-facts
+                                    (update (evaluate-tagged (list rule) (mapcar #'fact-object facts))
+                                            :remove (list (fact-object gone))))))))))
+
+(deftest found-again-though-its-rule-does-not-see-it
+    (:suite updates :claim "What follows again is found, though the rule doesn't trust its own tag")
+  (let ((model (run-tagged '((1 2 (:- (h ?x) (p ?x))) (1 2 (:- (h ?x) (q ?x))))
+                           '((2 p 1) (2 q 1)))))
+    (expect (same-set-p '((2 p 1) (3 h 1))
+                        (tagged-facts (update model :remove (list (fact-object '(2 q 1)))))))))
+
 (deftest small-changes-take-few-steps
     (:suite updates :claim "Adding or removing an edge at the end of a chain takes a small part of the steps")
   (let* ((program (cdr (first *paths*))) (model (evaluate program (chain 200)))

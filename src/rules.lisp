@@ -263,13 +263,18 @@ list of all those that the body it stands in gives a value.")
   "Those of the variables NEEDED that aren't among BOUND."
   (remove-if (lambda (v) (member v bound :test #'%same-variable-p)) needed))
 
+(defclass %wanted (datalog-atom) ()
+  (:documentation "An atom that says for which values somebody asks. Such a value isn't one that the
+rule has found, so nothing that waits for it may go on because of this."))
+
 (defun %turns (body bound)
   "The elements of BODY other than atoms, in the order in which each gets its turn, where the
 variables BOUND have values from the start. As second value, the variables that are missing
 if some never do, and as third, all that have values in the end."
   (let* ((given (append bound (mapcan (lambda (e) (copy-list (%given-variables e))) body)))
-         (bound (append bound (mapcan (lambda (e) (copy-list (%atom-variables e)))
-                                      (%positive-atoms body))))
+         (bound (append bound (loop for atom in (%positive-atoms body)
+                                    unless (typep atom '%wanted)
+                                      append (%atom-variables atom))))
          (waiting (remove-if (lambda (e) (typep e 'datalog-atom)) body))
          (turns '()))
     (loop

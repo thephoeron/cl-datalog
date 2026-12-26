@@ -17,9 +17,10 @@ What you have to do:
    with values from the stranger's rules, so it must check their types itself.
 4. **Set limits.** The usual ones let an evaluation go on for seconds. Say how many steps,
    facts and rounds a stranger may cost you, and catch `limit-exceeded`. Limit the size of what
-   you accept too: how many rules, how many atoms in one, and how long a string. A body is
-   matched by nested calls, one for each atom, so a rule with many thousands of them can
-   exhaust the stack.
+   you accept too: how many rules, how many elements and arguments in one, and how long a string.
+   A body is matched by nested calls, one for each atom, so a rule with many thousands of them can
+   exhaust the stack, and the time that one fact takes grows with the square of its number of
+   arguments. A hundred of either is no trouble.
 5. **Keep their facts apart from yours with tags,** if yours decide anything. With negations and
    aggregates that takes a `scope-tag` too, and a rule of theirs may leave a program without
    strata: see [Tags](evaluation.md#tags-facts-that-remember-where-they-came-from).
@@ -110,14 +111,14 @@ visitor is asked to define, which it looks at by itself.
 ## What is promised, and what isn't
 
 - **The same facts** for the same program, facts and strategy, on every Lisp, whatever the order
-  of the rules, the facts and the atoms. A sum of floats is the exception: its last digits
-  depend on the order.
+  of the rules, the facts and the atoms. The order in which you get them may differ.
 - **The same number of steps** too, for the same order. Under `:naive`, steps are counted by the
   rules of Biscuit's specification. Under `:semi-naive`, how many it takes may change from one
   version to the next.
 - **A whole model or none.** A limit or an error ends an evaluation, and nothing is returned.
 - **Not the time of your own functions.** A guard that takes a minute takes a minute. Let it add
-  steps with `add-steps`, and check the size of what it is given.
+  steps with `add-steps`, and check the size of what it is given. It must not change a string or
+  a vector that it is given.
 - **Not hash tables that resist an attack.** Constants are looked up with the hash function of
   your Lisp. Whoever knows it can choose strings that make this slow, which costs time and no
   steps. The number of facts allowed limits the harm.

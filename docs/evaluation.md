@@ -38,10 +38,12 @@ it signals `limit-exceeded`, so a model is always complete.
 | `max-seconds` | Seconds of real time, a real number |
 
 The first three depend on the program, the facts and the strategy alone, never on the
-machine. The time is looked at once a round and every 4096 steps, so an evaluation may take
-a little longer than its limit, and a slow test can take as long as it likes.
+machine. The time is looked at once a round and every 4096 facts that are compared or passed
+over, so an evaluation may take a little longer than its limit, and a slow test can take as long
+as it likes.
 
-A program without computed values and aggregates that count always ends by itself. One with a
+A program without computed values always ends by itself, unless `combine-tags` makes new
+[tags](#tags-facts-that-remember-where-they-came-from) for ever. One with a
 [`:let`](rules.md#computed-values) may need a limit to end, and has one unless you take all of
 them away.
 
@@ -81,7 +83,9 @@ through as it is; it is never taken for "no match".
 
 The model of the same program when some of the facts given have changed: those in `remove` are
 taken away, and those in `add` are added. The old model stays as it is. The new one has the
-facts that `evaluate` would find, usually in fewer steps, and in another order.
+facts that `evaluate` would find, usually in fewer steps, and in another order. The functions in
+rules must still give what they gave when the old model was made, because the facts that stay
+aren't tested again.
 
 - **Removing a fact that wasn't given does nothing,** even if it follows from others. Neither does
   removing one that the program itself has. A fact in both lists is added.
@@ -197,10 +201,17 @@ see everything that a rule with that scope can see. For sets like these, where t
 itself a set of sources, `scope-tag` is `#'identity`. Otherwise, who trusts us alone would see
 that Ada has *not* objected to something, and learn of it when she does.
 
-One thing doesn't depend on trust. Whether a program has strata is decided for all of its rules
-together, so a stranger's rule can make a program be refused. If you add the rules of strangers
-to your own, make each program in turn and leave out the rules with which it fails, or take no
-negations and aggregates from them.
+What an untrusted source can do is bring no answer at all, or the same facts in another order:
+
+- **Strata** are decided for all the rules of a program together, so a stranger's rule can make a
+  program be refused. Take no negations and aggregates from strangers, or be ready to leave their
+  rules out.
+- **An error** ends the evaluation, whoever's rule it is in: an operator that refuses a value, or
+  a sum over something that is no number.
+- **Limits** count everybody's steps, facts and rounds.
+- **One object for equal constants** is kept, the first one that comes. It makes no difference
+  unless a [`term-key`](rules.md#term-key) of yours gives one key to objects that you can tell
+  apart.
 
 The sets of three sources are ordered like this. A rule that trusts `{1,2}` sees the tags at or
 below it:

@@ -81,7 +81,10 @@ is wanted. Third, true if that version is new in the table VERSIONS."
 function of an atom and flags for its arguments, that returns the atom to match in its place,
 and the atom that says that it is wanted, or NIL. LATTICES is as for MAKE-PROGRAM."
   (multiple-value-bind (head wanted) (funcall direct (rule-head rule) flags)
+    ;; What is asked for finds facts sooner, but isn't a value that the rule has come to.
     (let ((bound (%names-in wanted)) (matched (list wanted)) (rules '())
+          (asked (make-instance '%wanted :relation (atom-relation wanted)
+                                         :arguments (atom-arguments wanted)))
           (left (mapcar #'list (%positive-atoms (rule-body rule)))))
       (loop while left
             do (let* ((item (%best-atom left bound)) (atom (first item)))
@@ -91,7 +94,7 @@ and the atom that says that it is wanted, or NIL. LATTICES is as for MAKE-PROGRA
                    (push instead matched)
                    (setf bound (append (%names-in atom) bound)
                          left (remove item left)))))
-      (cons (make-rule head (append (reverse matched)
+      (cons (make-rule head (append (cons asked (rest (reverse matched)))
                                     (remove-if (lambda (e) (typep e 'datalog-atom))
                                                (rule-body rule))))
             rules))))

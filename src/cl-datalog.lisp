@@ -13,6 +13,8 @@ order. What is quoted doesn't count."
   (let ((found '()))
     (labels ((walk (form)
                (cond ((%variable-symbol-p form) (pushnew form found))
+                     ;; SBCL reads a comma as an object, and nothing portable looks inside.
+                     #+sbcl ((sb-int:comma-p form) (walk (sb-int:comma-expr form)))
                      ((and (consp form) (not (eq (first form) 'quote)))
                       (loop while (consp form) do (walk (pop form)))
                       (walk form)))))

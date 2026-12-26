@@ -242,8 +242,10 @@ at: :ALL, :OLD for what was known before the last round, :NEW for what that roun
                                  while (< (%row-place row) end)
                                  ;; What the body doesn't trust is passed over before
                                  ;; anything else is done with it.
-                                 when (and (or (not tagged) (%visible-p (%row-tag row) search))
-                                           (not (and lattice (%replaced-p row))))
+                                 if (or (and tagged (not (%visible-p (%row-tag row) search)))
+                                        (and lattice (%replaced-p row)))
+                                   do (%pass-over counter)
+                                 else
                                    do (%step counter)
                                       (when (%agree-p row tested registers wanted)
                                         (dotimes (j (length sources))
@@ -323,10 +325,13 @@ values."
                (match-in-p (rows)
                  (loop for i of-type fixnum from 0 below (%rows-count rows)
                        for row = (svref (%rows-data rows) i)
-                         thereis (and (or (not tagged) (%visible-p (%row-tag row) search))
-                                      (not (%replaced-p row))
-                                      (progn (%step counter) t)
-                                      (%agree-p row tested (%search-registers search) wanted)))))
+                         thereis (cond ((or (and tagged (not (%visible-p (%row-tag row) search)))
+                                            (%replaced-p row))
+                                        (%pass-over counter)
+                                        nil)
+                                       (t (%step counter)
+                                          (%agree-p row tested (%search-registers search)
+                                                    wanted))))))
           (lambda (next)
             (declare (type function next))
             (cond (index
@@ -371,9 +376,23 @@ the result, or NIL if there is none."
         (:count (values (lambda () (setf result 0))
                         (lambda (value) (declare (ignore value)) (incf result))
                         (lambda () result)))
-        (:sum (values (lambda () (setf result 0))
-                      (lambda (value) (incf result (%check-argument value 'number operation)))
-                      (lambda () result)))
+        (:sum (let ((real 0) (imaginary 0) (widest nil) (complex nil))
+                (values (lambda () (setf real 0 imaginary 0 widest nil complex nil))
+                        (lambda (value)
+                          (%check-argument value 'number operation)
+                          (when (complexp value) (setf complex t))
+                          (dolist (part (list (realpart value) (imagpart value)))
+                            (when (and (floatp part)
+                                       (or (null widest) (> (float-digits part) (float-digits widest))))
+                              (setf widest part)))
+                          ;; Exactly, so that the order makes no difference.
+                          (incf real (rational (realpart value)))
+                          (incf imaginary (rational (imagpart value))))
+                        (lambda ()
+                          (flet ((rounded (part) (if widest (float part widest) part)))
+                            (if complex
+                                (complex (rounded real) (rounded imaginary))
+                                (rounded real)))))))
         (:min (best #'%less-p))
         (:max (best (lambda (a b) (%less-p b a))))))))
 
@@ -389,7 +408,8 @@ the value it has. Go on unless there is no result."
          (body (aggregate-body aggregate))
          (makers (%compile-elements body search
                                     (loop for atom in (%positive-atoms body)
-                                          collect (list atom nil :all))))
+                                          collect (list atom nil :all))
+                                    outer))
          (own (%own-registers (%variables-in body) search))
          (register (and term (%variable-register term search)))
          ;; With tags, two facts can make the same match, which counts once.
@@ -441,18 +461,19 @@ most, and of those the one for which SIZE gives the least, and the first."
   "The closure that MAKERS, functions from the next closure to one before it, make of LAST."
   (reduce #'funcall makers :initial-value last :from-end t))
 
-(defun %compile-elements (body search atoms)
+(defun %compile-elements (body search atoms outside)
   "A list of functions, for %CHAIN, that match BODY. ATOMS is a list of its atoms, each a list of
 an atom, its position or NIL, and a range. If one has a fourth element that is true, it is to
-be matched first."
+be matched first. OUTSIDE is a list of the names of the variables that something outside of
+BODY gives values. Others may have values too, if a fact is asked about, but a rule wouldn't
+have found them yet, so nothing that waits for them goes on because of that."
   (let ((naive (eq (model-strategy (%search-model search)) :naive))
         (first (find-if #'fourth atoms)) (makers '())
         ;; When facts that went are looked for again, the relations are about as big as they
         ;; will be. Otherwise most are still empty.
         (size (if (find :elsewhere atoms :key #'third)
                   (lambda (atom) (%rows-count (%relation-rows (%relation-for atom search))))
-                  (constantly 0)))
-        (bound (mapcar #'make-logic-variable (%search-bound search))))
+                  (constantly 0))))
     (loop while atoms
           do (let ((item (or first (if naive (first atoms) (%best-atom atoms (%search-bound search) size)))))
                (destructuring-bind (atom position range &optional first) item
@@ -460,7 +481,7 @@ be matched first."
                  (push (%compile-atom atom position range (not naive) search) makers)
                  (%bind (%atom-variables atom) search))
                (setf atoms (remove item atoms) first nil)))
-    (dolist (element (%turns body bound))
+    (dolist (element (%turns body (mapcar #'make-logic-variable outside)))
       (push (%compile-element element search) makers)
       (%bind (%given-variables element) search))
     (nreverse makers)))
@@ -478,4 +499,5 @@ CANDIDATES is NIL, or a %CANDIDATES to match before anything else."
     (when (%model-visible (%search-model search))
       (setf (%search-tags search) (make-array (length atoms) :initial-element 0)))
     (%compile-elements body search
-                       (if candidates (cons (list candidates nil :elsewhere t) atoms) atoms))))
+                       (if candidates (cons (list candidates nil :elsewhere t) atoms) atoms)
+                       '())))

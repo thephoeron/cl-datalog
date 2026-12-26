@@ -208,3 +208,24 @@
         (expect (typep condition 'limit-exceeded))
         (when (typep condition 'limit-exceeded)
           (expect-equal 29 (limit-exceeded-limit condition)))))))
+
+(deftest strings-given-out-are-copies
+    (:suite asking :claim "Changing a string that a model gave out changes nothing in the model")
+  (let ((model (evaluate (program (:- (q ?x) (p ?x))) (list (list 'p (copy-seq "abc"))))))
+    (flet ((spoil (string) (fill string #\z)))
+      (spoil (first (first (answers model '(p ?x)))))
+      (map-matches #'spoil '(?x) '((q ?x)) model)
+      (map-facts (lambda (relation arguments tag) (declare (ignore relation tag))
+                   (spoil (first arguments)))
+                 model)
+      (let ((proof (explain model '(q "abc"))))
+        (spoil (second (proof-fact proof)))
+        (spoil (cdr (first (proof-bindings proof))))))
+    (expect-equal '((p "abc") (q "abc")) (model-facts model))
+    (expect-equal '(("abc")) (answers model '(q "abc")))))
+
+(deftest huge-steps-without-a-limit
+    (:suite counting :claim "Without a limit, a guard may add any number of steps, again and again")
+  (let ((model (evaluate (program (:- (h ?x) (p ?x) (:when (progn (add-steps (expt 2 70)) t))))
+                         '((p 1) (p 2) (p 3)) :max-steps nil)))
+    (expect-equal 6 (model-size model))))

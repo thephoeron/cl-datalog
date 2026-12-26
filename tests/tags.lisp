@@ -252,3 +252,37 @@ doesn't trust it. Those of RULES whose bit in TRUSTING is 1 trust it."
     (expect-equal '(any object) (rule-scope rule))
     (expect-equal nil (rule-tag (parse-rule '(p))))
     (expect-equal nil (rule-scope (parse-rule '(p))))))
+
+(deftest sums-of-floats-change-nothing
+    (:suite tags :claim "Not even the sum of floats changes when somebody untrusted adds a rule")
+  (let ((ours '((1 1 (:- (w ?k ?x) (u ?k ?x))) (1 1 (:- (v ?k ?x) (w ?k ?x)))
+                (1 1 (:- (v ?k ?x) (src ?k ?x))) (1 1 (:- (total ?s) (:sum ?s ?x (v ?k ?x))))
+                (1 1 (:- (n ?s) (:count ?s (w ?k ?x))))))
+        ;; This moves v to a later stratum, so its facts are found in another order.
+        (theirs '((4 4 (:- (v 9 0) (n ?x)))))
+        (facts '((1 u 1 1d0) (1 src 2 1d16) (1 src 3 -1d16))))
+    (dolist (strategy *strategies*)
+      (dolist (rules (list ours (append ours theirs) (append theirs ours)))
+        (expect-equal '((1d0)) (answers (run-tagged rules facts :strategy strategy) '(total ?s)
+                                        :scope 1))))))
+
+(deftest facts-that-nobody-sees-take-time
+    (:suite tags :claim "A limit on time stops a rule that does nothing but pass over facts it doesn't see")
+  ;; Three rules in one round: the first takes the time, the second passes over facts, and the
+  ;; third shouldn't be reached.
+  (let* ((x (make-logic-variable "x")) (a (make-atom 'a (list x))) (reached nil) (end 0)
+         (rules (loop for element in (list (make-guard (lambda (x)
+                                                         (loop while (< (get-internal-real-time) end))
+                                                         x)
+                                                       (list x))
+                                           (make-atom 'b (list (make-logic-variable "y")))
+                                           (make-guard (lambda (x) (setf reached x)) (list x)))
+                      collect (make-rule (make-atom 'h '()) (list a element) :tag 1 :scope 1)))
+         (facts (cons (fact-object '(1 a 1))
+                      (loop for i below 5000 collect (fact-object (list 2 'b i))))))
+    (dolist (strategy *strategies*)
+      (setf end (+ (get-internal-real-time) (floor (* 6/10 internal-time-units-per-second))))
+      (expect (typep (exceeded :seconds (lambda () (evaluate-tagged rules facts :strategy strategy
+                                                                                :max-seconds 1/2)))
+                     'limit-exceeded))
+      (expect (not reached)))))

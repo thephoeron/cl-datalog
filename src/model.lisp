@@ -15,6 +15,9 @@
 (defconstant +never+ (1- (ash 1 62))
   "A count of steps that nothing reaches.")
 
+(defconstant +many+ (ash 1 61)
+  "The most steps that adding a number of them makes.")
+
 (defclass step-counter ()
   ((counter :initarg :counter :reader %inner-counter :documentation "The %COUNTER inside."))
   (:documentation "A count of steps that several calls share."))
@@ -22,6 +25,9 @@
 (defstruct (%counter (:constructor %make-counter (limit)) (:copier nil) (:predicate nil))
   "The steps taken, and what stops them."
   (steps 0 :type (unsigned-byte 62))
+  ;; Facts that were passed over because the body doesn't see them. They are no steps, but they
+  ;; take time.
+  (passed 0 :type (unsigned-byte 62))
   ;; The count at which to look at the limits again.
   (stop 0 :type (unsigned-byte 62))
   ;; The most steps in all, or NIL.
@@ -65,6 +71,11 @@
   (when (> (incf (%counter-steps counter)) (%counter-stop counter))
     (%check-counter counter)))
 
+(defun %pass-over (counter)
+  "Note that a fact was passed over without a step, and look at the clock now and then."
+  (when (zerop (mod (incf (%counter-passed counter)) +steps-between-clocks+))
+    (%check-counter counter)))
+
 (defun make-step-counter (&key limit)
   "A counter for EVALUATE, ANSWERS and MAP-MATCHES, to count the steps of several calls together.
 LIMIT is the most steps that they may take in all, or NIL for no limit."
@@ -81,7 +92,8 @@ LIMIT-EXCEEDED if that is too many. For a guard, or a function called by MAP-MAT
 work should count too. Elsewhere it does nothing. Return NIL."
   (%check-argument count '(integer 0) 'count)
   (when *counter*
-    (setf (%counter-steps *counter*) (min +never+ (+ (%counter-steps *counter*) count)))
+    ;; There is room for more steps after the most that this can make of them.
+    (setf (%counter-steps *counter*) (min +many+ (+ (%counter-steps *counter*) count)))
     (when (> (%counter-steps *counter*) (%counter-stop *counter*)) (%check-counter *counter*)))
   nil)
 
@@ -274,7 +286,7 @@ ARGUMENTS."
 (defun %row-arguments (row model)
   "The arguments of the fact in ROW, as a list of constants."
   (loop for i from +first-argument+ below (length (the simple-vector row))
-        collect (%constant (svref row i) (%model-constants model))))
+        collect (%own-copy (%constant (svref row i) (%model-constants model)))))
 
 (defun %given-p (place model)
   "True if the fact of MODEL at PLACE was given."

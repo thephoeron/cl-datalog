@@ -108,10 +108,14 @@ its own.
   same and count twice, because they differ in `?who`.
 - **Of no match**, the number and the sum are 0. There is no least and no greatest, so the rule
   doesn't go on.
+- **The second variable** of a sum, a least or a greatest must get its value from the elements
+  of the aggregate, not from outside.
 - **What is added or compared** must be a number, and a real one for `:min` and `:max`, or there
   is an `argument-error`. Of numbers that are equal, like `1` and `1.0`, a rational counts as
-  less than a float, and a short float as less than a long one, so the result doesn't depend on
-  the order of the facts. A sum of floats can, in its last digits.
+  less than a float, and a short float as less than a long one. A sum is worked out exactly and
+  rounded once, to the longest kind of float in it. So no result depends on the order of the
+  facts. A float that is infinite or no number has no exact value, and what your Lisp makes of
+  it is an error in most of them.
 - Like a negation, an aggregate needs its relations complete, and may be the reason that a
   program is refused.
 
@@ -180,8 +184,9 @@ over several files.
 The rule that a list stands for, in the language above. The list may come from a stranger:
 a test in it can call only the functions in `operators`, an alist from names, which are
 symbols or strings, to functions. There are none unless you give some. A test is a
-constant, a variable, or a list of an operator and tests, nested up to 100 deep. Every
-argument of an operator is evaluated, in order.
+constant, a variable, or a list of an operator and tests, nested up to 100 deep, with 10,000
+calls at most, and no more arguments in one than your Lisp allows. Every argument of an operator
+is evaluated, in order.
 
 The description of a parsed guard or computation is the test as it was written. `tag` and `scope` are as for
 `make-rule`.

@@ -11,6 +11,9 @@
 (defconstant +deepest-test+ 100
   "How deep the calls in a test that PARSE-RULE reads may be nested.")
 
+(defconstant +most-calls+ 10000
+  "How many calls a test that PARSE-RULE reads may have.")
+
 (defun %malformed (form control &rest arguments)
   "Signal that FORM is no rule, or no part of one."
   (error 'malformed-rule :form form :reason (apply #'format nil control arguments)))
@@ -55,21 +58,26 @@
   (or (cdr (assoc name operators :test #'equal))
       (%malformed form "~A is not among the operators allowed" (%briefly name))))
 
-(defun %parse-call (form operators whole depth)
+(defun %parse-call (form operators whole depth calls)
   "Two values: a function that takes the values of the variables as an alist and gives the
-value of FORM, and the variables in FORM."
+value of FORM, and the variables in FORM. CALLS is a list of the number of calls so far."
   (cond ((> depth +deepest-test+)
          (%malformed whole "its calls are nested more than ~D deep" +deepest-test+))
-        ((%variable-symbol-p form)
-         (let ((variable (%parse-variable form whole)))
-           (values (lambda (values) (cdr (assoc form values))) (list variable))))
+        ((or (typep form 'logic-variable) (%variable-symbol-p form))
+         (let* ((variable (%parse-variable form whole)) (name (logic-variable-name variable)))
+           (values (lambda (values) (cdr (assoc name values :test #'equal))) (list variable))))
         ((atom form) (values (constantly form) '()))
         ((not (%proper-list-p form)) (%malformed whole "a call is a proper list"))
+        ;; A list whose parts are shared can be much larger to walk through than to keep.
+        ((> (incf (first calls)) +most-calls+)
+         (%malformed whole "it has more than ~D calls" +most-calls+))
+        ((>= (length form) call-arguments-limit)
+         (%malformed whole "a call has too many arguments"))
         (t (let ((operator (%find-operator (first form) operators whole))
                  (arguments '()) (variables '()))
              (dolist (argument (rest form))
                (multiple-value-bind (function used)
-                   (%parse-call argument operators whole (1+ depth))
+                   (%parse-call argument operators whole (1+ depth) calls)
                  (push function arguments)
                  (setf variables (union variables used :test #'%same-variable-p))))
              (setf arguments (nreverse arguments))
@@ -81,7 +89,7 @@ value of FORM, and the variables in FORM."
   "A function that parses an expression in a form: it gives a function of the values of the
 variables of the expression, in order, and a list of those variables."
   (lambda (expression form)
-    (multiple-value-bind (function variables) (%parse-call expression operators form 1)
+    (multiple-value-bind (function variables) (%parse-call expression operators form 1 (list 0))
       (let ((names (mapcar #'logic-variable-name variables)))
         (values (lambda (&rest values) (funcall function (pairlis names values)))
                 variables)))))

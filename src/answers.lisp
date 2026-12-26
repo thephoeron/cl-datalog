@@ -27,8 +27,9 @@ is SCOPE, and COUNTER counts the steps."
     nil))
 
 (defun %values-at (places search)
-  "A list of the constants whose numbers are in the registers PLACES of SEARCH."
-  (loop for place in places collect (%value place search)))
+  "A list of the constants whose numbers are in the registers PLACES of SEARCH. A string or a
+vector of bytes is a copy, so that the caller can't change the model."
+  (loop for place in places collect (%own-copy (%value place search))))
 
 (defun map-matches (function variables body model
                     &key scope operators counter (max-steps 100000000) max-seconds)

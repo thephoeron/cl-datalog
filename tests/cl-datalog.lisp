@@ -63,6 +63,12 @@
     (expect (not (funcall (test-of 4) 4))))
   (expect-no-signal (macroexpand-1 '(program (:- (p ?x) (q ?x) (:when (eq ?x '?y)))))))
 
+(deftest variables-behind-a-comma
+    (:suite program-macro :claim "A variable in a backquoted list is found, on the Lisps that read commas as objects too")
+  ;; Expanded when the test runs, not when this file is compiled.
+  (let ((program (eval '(program (:- (h ?x ?y) (p ?x ?y) (:when (member ?y `(,(+ ?x 4) 7))))))))
+    (expect-equal '((1 5)) (answers (evaluate program '((p 1 5) (p 1 6))) '(h ?x ?y)))))
+
 (deftest what-the-macro-refuses
     (:suite program-macro :claim "PROGRAM signals an error for a wrong rule when it is expanded")
   (flet ((refused-with (form) (type-of (signaled 'datalog-error (lambda () (macroexpand-1 form))))))

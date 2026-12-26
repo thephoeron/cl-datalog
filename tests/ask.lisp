@@ -140,3 +140,42 @@
                    'limit-exceeded))
     (expect (typep (exceeded :facts (lambda () (ask program (chain 20) '(path 3 ?x) :max-facts 20)))
                    'limit-exceeded))))
+
+(deftest asked-values-run-no-tests-early
+    (:suite goals
+     :claim "Neither ASK nor EXPLAIN calls a test on a value of the question that no rule has come to")
+  (flet ((check (program facts fact)
+           (let ((model (evaluate program facts)))
+             (expect-equal (answers model fact) (asked program facts fact))
+             (expect-equal (and (answers model fact) fact)
+                           (let ((proof (explain model fact))) (and proof (proof-fact proof)))))))
+    ;; The test waits for ?z, which the question gives, but which the rule makes 2.
+    (let ((program (program (:- (r ?z) (p ?x) (:when (< 1 (/ 10 ?z))) (:let ?z (+ ?x 1)))
+                            (:- (r ?x) (q ?x)))))
+      (dolist (z '(0 1 2 3)) (check program '((p 1) (q 0) (q 3)) (list 'r z))))
+    (check (program (:- (cheap ?i ?p) (base ?i ?b) (:when (< ?p 100)) (:let ?p (* 2 ?b))))
+           '((base "tea" 10)) '(cheap "tea" "free"))
+    (check (program (:- (r ?n) (:when (plusp ?n)) (:let ?m (/ 1 ?n)) (:count ?n (p ?x)) (:when (<= ?m 1)))
+                    (:- (r ?x) (q ?x)))
+           '((p 1) (p 2) (q 0)) '(r 0))))
+
+(deftest functions-are-called-for-what-rules-find
+    (:suite goals :trials 500 :evidence (:max-failure-rate 1/120)
+     :claim "ASK and EXPLAIN call no function on values that evaluating doesn't call it on")
+  (with-factors ((rules *full-programs*) (facts *facts*) (pattern *patterns*))
+    (let* ((calls (make-hash-table :test 'equal)) (noting t) (strange '())
+           (*comparisons* (loop for (name . function) in *comparisons*
+                                collect (let ((name name) (function function))
+                                          (cons name
+                                                (lambda (&rest arguments)
+                                                  (let ((call (cons name arguments)))
+                                                    (cond (noting (setf (gethash call calls) t))
+                                                          ((not (gethash call calls)) (push call strange))))
+                                                  (apply function arguments))))))
+           (program (program-of rules))
+           (model (or-type-error (lambda () (evaluate program facts)))))
+      (when (typep model 'model)
+        (setf noting nil)
+        (ask program facts pattern)
+        (dolist (fact (model-facts model)) (explain model fact))
+        (expect-equal '() strange)))))
