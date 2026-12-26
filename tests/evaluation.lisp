@@ -11,7 +11,10 @@
 
 (defparameter *comparisons*
   (list (cons '< (lambda (a b) (string< (princ-to-string a) (princ-to-string b))))
-        (cons 'same #'equal) (cons "not" #'not))
+        (cons 'same #'equal) (cons "not" #'not)
+        ;; One of few values, so that nothing goes on for ever.
+        (cons 'size (lambda (x) (if (integerp x) (mod x 4) 3)))
+        (cons 'next (lambda (x) (case x (0 1) (1 2) (2 0) (t x)))))
   "Operators that take any constant.")
 
 (defun program-of (rules)

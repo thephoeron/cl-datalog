@@ -15,9 +15,10 @@
   (zerop (logandc2 tag scope)))
 
 (defun evaluate-tagged (rules facts &rest options)
-  "The model of RULES and FACTS, objects made by TAGGED, with sets of sources for tags."
+  "The model of RULES and FACTS, objects made by TAGGED, with sets of sources for tags. What
+follows from what isn't there comes from every source that the rule trusts."
   (apply #'evaluate (make-program rules) facts :tag-visible-p #'trusted-p :combine-tags #'logior
-         options))
+         :scope-tag #'identity options))
 
 (defun tagged (tagged-rule)
   "The object for TAGGED-RULE, a list of a tag, a scope and a rule as a list."
@@ -39,28 +40,24 @@
       ;; A tag is one more argument, under a variable that no rule has.
       (let* ((seen (loop for (fact-tag . fact) in facts
                          when (trusted-p scope fact-tag) collect (append fact (list fact-tag))))
+             (plain (remove-duplicates (mapcar #'butlast seen) :test #'equal))
              (variables '(?tag-1 ?tag-2 ?tag-3 ?tag-4))
-             (atoms (loop for atom in (remove :when body :key #'first) for v in variables
+             (atoms (loop for atom in (atoms-of body) for v in variables
                           collect (append atom (list v))))
-             (tests (remove :when body :key #'first :test-not #'eq)))
-        (loop for bindings in (all-matches (append atoms tests) seen *comparisons*)
+             (absent (find 1 (looked-at body) :key #'cdr)))
+        (loop for bindings in (all-matches (others-of body) plain *comparisons*
+                                           (all-matches atoms seen *comparisons*))
               collect (list* (reduce #'logior (loop for v in variables
                                                     for known = (assoc v bindings)
                                                     when known collect (cdr known))
-                                     :initial-value tag)
+                                     :initial-value (if absent (logior tag scope) tag))
                              (first head)
                              (loop for a in (rest head)
                                    collect (if (variable-symbol-p a) (cdr (assoc a bindings)) a))))))))
 
 (defun all-that-follows-tagged (rules facts)
   "FACTS and all that follows from them by RULES, with tags, each once."
-  (loop with known = (remove-duplicates facts :test #'equal)
-        for new = (set-difference
-                   (remove-duplicates (loop for rule in rules append (tagged-consequences rule known))
-                                      :test #'equal)
-                   known :test #'equal)
-        while new do (setf known (append new known))
-        finally (return known)))
+  (all-by-strata rules (mapcar #'third rules) facts #'tagged-consequences))
 
 ;;; Random tagged programs
 
@@ -71,6 +68,13 @@
                                         (draw-program-rule prng))))
                   "programs, as lists of a tag, a scope and a rule")
   "Random programs from sources 0 to 2.")
+
+(defparameter *tagged-full-programs*
+  (make-generator (lambda (prng)
+                    (loop for rule in (draw-full-program prng)
+                          collect (list (ash 1 (prng-below prng 3)) (prng-below prng 8) rule)))
+                  "programs, as lists of a tag, a scope and a rule, with negations and aggregates")
+  "Random programs from sources 0 to 2, with every kind of element.")
 
 (defparameter *tagged-facts*
   (make-generator (lambda (prng)
@@ -94,13 +98,21 @@
     (expect (same-set-p (all-that-follows-tagged rules facts)
                         (tagged-facts (run-tagged rules facts :strategy strategy))))))
 
-(deftest untrusted-facts-change-nothing
-    (:suite tags :trials 1000 :evidence (:max-failure-rate 1/300)
-     :claim "Adding facts and rules from a source changes nothing that is seen by who doesn't trust it")
-  ;; The source that nobody else mentions is number 3. A rule may trust it.
-  (with-factors ((rules *tagged-programs*) (facts *tagged-facts*) (strategy *strategies*)
-                 (more-facts *tagged-facts*) (more-rules *tagged-programs*)
-                 (trusting (integers 0 31)))
+(deftest tagged-models-with-every-element
+    (:suite tags :trials 300 :evidence (:max-failure-rate 1/90)
+     :claim "The same holds with negations, computations and aggregates, or there is an error")
+  (with-factors ((rules *tagged-full-programs*) (facts *tagged-facts*) (strategy *strategies*))
+    (let ((expected (or-type-error (lambda () (all-that-follows-tagged rules facts))))
+          (found (or-type-error (lambda ()
+                                  (tagged-facts (run-tagged rules facts :strategy strategy))))))
+      (expect (if (eq expected :type-error)
+                  (eq found :type-error)
+                  (and (listp found) (same-set-p expected found)))))))
+
+(defun check-untrusted-facts (rules facts more-rules more-facts trusting strategy)
+  "Expect that MORE-RULES and MORE-FACTS, from the source with number 3, change nothing for who
+doesn't trust it. Those of RULES whose bit in TRUSTING is 1 trust it."
+  (block nil
     (flet ((sourced (list) (mapcar (lambda (item) (cons (logior 8 (first item)) (rest item))) list))
            (seen (model scope) (remove-if-not (lambda (f) (trusted-p scope (first f)))
                                               (tagged-facts model))))
@@ -109,8 +121,10 @@
              (extra-rules (loop for (tag scope rule) in (sourced more-rules)
                                 collect (list tag (logior 8 scope) rule)))
              (before (run-tagged rules facts :strategy strategy))
-             (after (run-tagged (append extra-rules rules) (append (sourced more-facts) facts)
-                                :strategy strategy)))
+             (after (if (eq :none (levels-of (mapcar #'third (append extra-rules rules))))
+                        (return)
+                        (run-tagged (append extra-rules rules) (append (sourced more-facts) facts)
+                                    :strategy strategy))))
         (observe 'added (> (model-size after) (model-size before)))
         ;; 7 is everybody but source 3, and sees all that is without it.
         (expect (same-set-p (seen before 7) (seen after 7)))
@@ -118,6 +132,46 @@
           (dolist (pattern '((e ?a ?b) (p ?a ?b) (q ?a) (r ?a ?b ?a)))
             (expect (same-set-p (answers before pattern :scope scope)
                                 (answers after pattern :scope scope)))))))))
+
+(deftest untrusted-facts-change-nothing
+    (:suite tags :trials 1000 :evidence (:max-failure-rate 1/300)
+     :claim "Adding facts and rules from a source changes nothing that is seen by who doesn't trust it")
+  ;; The source that nobody else mentions is number 3. A rule may trust it.
+  (with-factors ((rules *tagged-programs*) (facts *tagged-facts*) (strategy *strategies*)
+                 (more-facts *tagged-facts*) (more-rules *tagged-programs*)
+                 (trusting (integers 0 31)))
+    (check-untrusted-facts rules facts more-rules more-facts trusting strategy)))
+
+(deftest untrusted-facts-change-nothing-by-their-absence
+    (:suite tags :trials 1000 :evidence (:max-failure-rate 1/300)
+     :claim "The same holds for programs with negations, computations and aggregates")
+  (with-factors ((rules *tagged-full-programs*) (facts *tagged-facts*) (strategy *strategies*)
+                 (more-facts *tagged-facts*) (more-rules *tagged-full-programs*)
+                 (trusting (integers 0 31)))
+    (handler-case (check-untrusted-facts rules facts more-rules more-facts trusting strategy)
+      ;; An aggregate met something that is no number.
+      (argument-error ()))))
+
+(deftest absence-has-the-tag-of-the-scope
+    (:suite tags :claim "What follows from what isn't there is seen only by who trusts all that the rule does")
+  (let ((rules '((1 3 (:- (free ?x) (seat ?x) (not (taken ?x)))))))
+    (dolist (strategy *strategies*)
+      (flet ((free (facts scope)
+               (answers (run-tagged rules (cons '(1 seat 7) facts) :strategy strategy) '(free ?x)
+                        :scope scope)))
+        (expect-equal '((7)) (free '() 3))
+        (expect-equal '() (free '((2 taken 7)) 3))
+        (expect-equal '((7)) (free '((4 taken 7)) 3))
+        ;; Otherwise, who trusts source 1 alone would see a difference made by source 2.
+        (expect-equal '() (free '() 1))
+        (expect-equal '() (free '((2 taken 7)) 1))))))
+
+(deftest aggregates-count-a-match-once
+    (:suite tags :claim "A match that several tags make is one match for an aggregate")
+  (dolist (strategy *strategies*)
+    (let ((model (run-tagged '((1 7 (:- (total ?n ?s) (:count ?n (p ?x)) (:sum ?s ?x (p ?x)))))
+                             '((1 p 5) (2 p 5) (4 p 6) (8 p 9)) :strategy strategy)))
+      (expect-equal '((2 11)) (answers model '(total ?n ?s) :scope 7)))))
 
 (deftest a-worked-example-of-tags
     (:suite tags :claim "A rule that trusts sources 0 and 1 never sees what source 2 says")
@@ -177,6 +231,15 @@
       (expect (refused (list plain) (list (parse-rule '(p 2) :tag 1))))
       (expect (refused (list plain) '() :tag-visible-p #'trusted-p))
       (expect (refused (list plain) '() :combine-tags #'logior))
+      (expect (refused (list plain) '() :scope-tag #'identity))
+      (expect (refused (list plain) '() :tag-visible-p #'trusted-p :combine-tags #'logior
+                                        :scope-tag 'identity))
+      (dolist (form '((:- (p 1) (not (q))) (:- (p ?n) (:count ?n (q)))))
+        (let ((rules (list (parse-rule form))))
+          (expect (not (refused rules '())))
+          (expect (refused rules '() :tag-visible-p #'trusted-p :combine-tags #'logior))
+          (expect (not (refused rules '() :tag-visible-p #'eql :combine-tags #'logior
+                                          :scope-tag (constantly 0))))))
       (expect (not (refused (list plain) '())))
       (expect (not (refused (list plain) '() :tag-visible-p #'trusted-p :combine-tags #'logior))))
     (expect-signals no-term-key (parse-rule '(p 1) :tag (list 1)))

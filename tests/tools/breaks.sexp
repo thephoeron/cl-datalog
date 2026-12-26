@@ -39,12 +39,11 @@
   "numbers-of-constants")
  ;; Rules
  ("safety looks at the head alone"
-  "src/rules" "(needed (append (%atom-variables (rule-head rule))
-                         (mapcan (lambda (e) (copy-list (%needed-variables e))) (rule-body rule))))"
-  "(needed (%atom-variables (rule-head rule)))"
+  "src/rules" "(append (%missing needed all)
+            missing" "(append (progn missing (%missing needed all))"
   "unsafe-rules")
  ("safety looks at tests alone"
-  "src/rules" "(needed (append (%atom-variables (rule-head rule))" "(needed (append '()"
+  "src/rules" "'() (%atom-variables (rule-head rule)))))" "'() '())))"
   "unsafe-rules")
  ("variables with equal strings as names are different variables"
   "src/rules" "(equal (logic-variable-name a) (logic-variable-name b))"
@@ -73,16 +72,16 @@
   "src/parse" "(cond ((> depth +deepest-test+)" "(cond ((> depth (1+ +deepest-test+))"
   "depth-of-tests")
  ("an unknown keyword in a body names a relation"
-  "src/parse" "((keywordp (first form)) (%malformed form \"~S means nothing in a body\" (first form)))"
-  "((keywordp (first form)) (make-atom (first form) (rest form)))"
+  "src/parse" "(%malformed form \"~S means nothing in a body\" (first form))"
+  "(make-atom (first form) (rest form))"
   "malformed-rules")
  ("a question mark alone is a variable"
-  "src/parse" "(if (= 1 (length (symbol-name symbol)))" "(if (= 0 (length (symbol-name symbol)))"
+  "src/parse" "((= 1 (length (symbol-name symbol)))" "((= 0 (length (symbol-name symbol)))"
   "malformed-rules")
  ;; The macro
- ("the macro leaves the checks to the program that it makes"
-  "src/cl-datalog" "(let ((checked (mapcar #'%check-rule rules)))
-    (make-program checked)" "(let ((checked rules))"
+ ("the macro doesn't look for strata"
+  "src/cl-datalog" "    (make-program checked)
+" ""
   "what-the-macro-refuses")
  ("the macro takes a quoted symbol for a variable"
   "src/cl-datalog" "(and (consp form) (not (eq (first form) 'quote)))" "(consp form)"
@@ -150,15 +149,16 @@
   "src/matching" "(if naive (first atoms) (%best-atom atoms search))" "(%best-atom atoms search)"
   "steps-of-naive-evaluation")
  ("a guard of one variable is taken to pass"
-  "src/matching" "(when (funcall function (value a)) (funcall next))"
-  "(progn (funcall function (value a)) (funcall next))"
+  "src/matching" "(lambda () (when (funcall caller) (funcall next)))"
+  "(lambda () (funcall caller) (funcall next))"
   "models-are-all-that-follows")
  ("a guard of two variables gets them in the other order"
-  "src/matching" "(funcall function (value a) (value b))" "(funcall function (value b) (value a))"
+  "src/matching" "(funcall function (%value a search) (%value b search))"
+  "(funcall function (%value b search) (%value a search))"
   "guards-of-every-size")
  ("an error in a guard is taken for no match"
-  "src/matching" "(lambda () (when (funcall function (value a)) (funcall next)))"
-  "(lambda () (when (ignore-errors (funcall function (value a))) (funcall next)))"
+  "src/matching" "(lambda () (when (funcall caller) (funcall next)))"
+  "(lambda () (when (ignore-errors (funcall caller)) (funcall next)))"
   "errors-of-guards-come-through")
  ;; Evaluation
  ("semi-naive evaluation looks for new facts of the first atom alone"
@@ -186,9 +186,9 @@
   "untrusted-facts-change-nothing" "tagged-models-are-all-that-follows" "a-worked-example-of-tags")
  ("what a body trusts is looked at after the match, so that its variables have changed"
   "src/matching" "(when (%agree-p row again registers same)
-                                          (when tagged"
+                                          (when (and tagged position)"
   "(when (and (%agree-p row again registers same) (%step counter) (or (not tagged) (%visible-p (%row-tag row) search)))
-                                          (when tagged"
+                                          (when (and tagged position)"
   "samples-of-scopes")
  ("untrusted facts take steps"
   "src/matching" "when (or (not tagged) (%visible-p (%row-tag row) search))
@@ -204,7 +204,7 @@
   "src/ask" "(%make-search model counter scope :question t)" "(%make-search model counter -1 :question t)"
   "a-worked-example-of-tags" "untrusted-facts-change-nothing")
  ("what follows has the tag of the rule alone"
-  "src/matching" "(setf tag (%combine-tags tag (svref tags i) (%search-model search)))" "tag"
+  "src/matching" "(setf tag (%combine-tags tag (svref tags i) model))" "(progn tags i)"
   "tagged-models-are-all-that-follows" "untrusted-facts-change-nothing" "order-of-combining")
  ("what follows doesn't have the tag of the rule"
   "src/evaluate" "(tag (%tag-number (rule-tag rule) model))" "(tag (%tag-number 0 model))"
@@ -234,7 +234,9 @@
         (let"
   "answers-agree-with-the-checker" "matches-agree-with-the-checker" "questions-leave-the-model-alone")
  ("a question sees all but the last fact"
-  "src/ask" "(setf (%search-end search) (model-size model))" "(setf (%search-end search) (max 0 (1- (model-size model))))"
+  "src/matching" "(%search-end search) (model-size model)))
+  search)" "(%search-end search) (max 0 (1- (model-size model)))))
+  search)"
   "answers-agree-with-the-checker")
  ;; Steps
  ("a counter is never compared with its own limit"
@@ -252,4 +254,103 @@
   "steps-of-guards" "a-huge-step")
  ("steps that a guard adds pass a limit unseen"
   "src/model" "(when (> (%counter-steps *counter*) (%counter-stop *counter*)) (%check-counter *counter*))" "nil"
-  "steps-of-guards" "a-huge-step"))
+  "steps-of-guards" "a-huge-step")
+ ;; Strata
+ ("a loop through what isn't there is accepted"
+  "src/strata" "(absent
+                          (error" "((and nil absent)
+                          (error"
+  "programs-without-strata" "loops-by-name")
+ ("a relation needn't be complete before what isn't in it is looked at"
+  "src/strata" "(+ other-level (if absent 1 0))" "(+ other-level (if absent 0 0))"
+  "models-with-every-element" "what-cannot-be-reached")
+ ("what an aggregate looks at needn't be complete"
+  "src/strata" "(typep element '(or negation aggregate))" "(typep element 'negation)"
+  "programs-without-strata" "models-with-every-element")
+ ("a negation inside an aggregate has no atom"
+  "src/strata" "(mapcan #'%atoms-in (copy-list (aggregate-body element)))"
+  "(%positive-atoms (aggregate-body element))"
+  "programs-without-strata")
+ ("a component of relations is closed too early"
+  "src/strata" "(when way (lower (first (first way)) (gethash key lows)))" "nil"
+  "programs-without-strata" "loops-by-name")
+ ("an edge back to a relation on the way is overlooked"
+  "src/strata" "((gethash next open)
+                                     (lower key (gethash next numbers)))" "((gethash next open) nil)"
+  "programs-without-strata" "loops-by-name")
+ ;; Turns and safety
+ ("an element doesn't wait for the variables that it needs"
+  "src/rules" "(null (%missing (%needed-variables e given) bound))" "(or t (null given))"
+  "unsafe-rules" "models-with-every-element")
+ ("a negation needs no values"
+  "src/rules" "(%atom-variables (negation-atom element)))" "'())"
+  "unsafe-rules")
+ ("what is inside an aggregate isn't checked"
+  "src/rules" "when (typep element 'aggregate)
+                    append" "when (typep element 'null)
+                    append"
+  "unsafe-rules")
+ ("an aggregate doesn't wait for its group"
+  "src/rules" "(intersection (%variables-in (aggregate-body element)) given :test #'%same-variable-p)"
+  "(progn given '())"
+  "unsafe-rules" "models-with-every-element")
+ ("aggregates may be nested in a list"
+  "src/parse" "(and (consp part) (%aggregate-name-p (first part)))" "(and (null part) (consp part))"
+  "malformed-rules")
+ ;; Negations, computations and aggregates
+ ("a negation goes on where there is a match"
+  "src/matching" "(unless (match-in-p (%relation-rows relation)) (funcall next))"
+  "(when (match-in-p (%relation-rows relation)) (funcall next))"
+  "models-with-every-element" "what-cannot-be-reached")
+ ("a negation sees what its rule doesn't trust"
+  "src/matching" "thereis (and (or (not tagged) (%visible-p (%row-tag row) search))"
+  "thereis (and (or t (%visible-p (%row-tag row) search))"
+  "tagged-models-with-every-element" "untrusted-facts-change-nothing-by-their-absence"
+  "absence-has-the-tag-of-the-scope")
+ ("what follows from what isn't there has no tag for it"
+  "src/evaluate" "(and tagged (some #'%looks-at-absence-p (rule-body rule))" "(and tagged nil"
+  "untrusted-facts-change-nothing-by-their-absence" "absence-has-the-tag-of-the-scope")
+ ("the tag of the scope isn't asked for"
+  "src/evaluate" "(%check-argument scope-tag 'function 'scope-tag)" "nil"
+  "tags-need-both-functions")
+ ("a negation in naive evaluation takes no steps"
+  "src/matching" "((or tagged naive)" "(tagged"
+  "steps-of-negations")
+ ("a computed value replaces the one that its variable has"
+  "src/matching" "(let ((bound (%bound-p variable search)) (register"
+  "(let ((bound (and nil (%bound-p variable search))) (register"
+  "models-with-every-element" "totals-by-group")
+ ("a new value in a question goes into the model"
+  "src/matching" "(if (%search-question search)
+        (or (%find-constant" "(if (and nil (%search-question search))
+        (or (%find-constant"
+  "questions-with-every-element")
+ ("a new value in a question is taken for one of the model"
+  "src/matching" "(+ (%search-known search) (%intern-constant object (%search-others search)))"
+  "(%intern-constant object (%search-others search))"
+  "questions-with-every-element" "questions-about-new-values")
+ ("the least is the greatest"
+  "src/matching" "(:min (best #'%less-p))" "(:min (best (lambda (a b) (%less-p b a))))"
+  "models-with-every-element" "totals-by-group")
+ ("equal numbers are as they come"
+  "src/matching" "(and (= a b) (< (%rank a) (%rank b)))" "(and nil (< (%rank a) (%rank b)))"
+  "numbers-that-are-equal")
+ ("there is no result for an empty group"
+  "src/matching" "(values (lambda () (setf result 0))
+                        (lambda (value) (declare (ignore value)) (incf result))"
+  "(values (lambda () (setf result nil))
+                        (lambda (value) (declare (ignore value)) (setf result (1+ (or result 0))))"
+  "models-with-every-element" "totals-by-group")
+ ("a match that several tags make counts for each"
+  "src/matching" "(setf seen (and tagged (make-hash-table)))" "(setf seen nil)"
+  "aggregates-count-a-match-once" "tagged-models-with-every-element")
+ ("a match is the value that is added, so equal ones count once"
+  "src/matching" "(let* ((seen nil)" "(let* ((tagged t) (own (if register (vector register) own)) (seen nil)"
+  "totals-by-group" "models-with-every-element")
+ ("a variable of an aggregate keeps its value outside"
+  "src/matching" "(setf (%search-bound search) outer)" "outer"
+  "models-with-every-element")
+ ("what isn't a number is left out of a sum"
+  "src/matching" "(incf result (%check-argument value 'number operation))"
+  "(when (numberp value) (incf result value))"
+  "what-is-no-number" "models-with-every-element"))
