@@ -1,0 +1,260 @@
+;;;; tests/rules.lisp
+
+;;;; Copyright (c) 2026, the cl-datalog Authors.
+;;;; Released under the MIT License. See cl-datalog/LICENSE for more information.
+
+(in-package #:cl-datalog-test)
+
+(defsuite rules :parent all :documentation "Rules and programs as data.")
+
+;;; Drawing a rule as a list
+
+(defparameter *operators*
+  (list (cons '< #'<) (cons "starts" (lambda (a b) (eql 0 (search a b)))) (cons 'and* #'list))
+  "Operators for tests, by a symbol and by a string.")
+
+(defun pick (list prng)
+  "One element of LIST."
+  (draw (one-of list) prng))
+
+(defun draw-atom (variables prng)
+  "An atom as a list, over VARIABLES and constants."
+  (cons (pick '(edge "edge" path nil* "path") prng)
+        (loop repeat (prng-below prng 4)
+              collect (if (and variables (draw (booleans) prng))
+                          (pick variables prng)
+                          (pick (list 1 1.5d0 "a" #\a 'sym :key nil t) prng)))))
+
+(defun variables-in (form)
+  "The variables in FORM, a rule or a part of one as a list, each once."
+  (cond ((consp form) (union (variables-in (car form)) (variables-in (cdr form))))
+        ((and form (symbolp form) (char= #\? (char (symbol-name form) 0))) (list form))))
+
+(defun draw-test (variables prng depth)
+  "A test as a list, over VARIABLES, nested up to DEPTH."
+  (if (or (zerop depth) (draw (booleans) prng))
+      (if (and variables (draw (booleans) prng)) (pick variables prng) (pick '(1 "a" sym) prng))
+      (list (pick '(< "starts" and*) prng)
+            (draw-test variables prng (1- depth)) (draw-test variables prng (1- depth)))))
+
+(defun draw-rule (prng)
+  "A safe rule as a list."
+  (let* ((atoms (loop repeat (1+ (prng-below prng 3)) collect (draw-atom '(?x ?y ?zeta) prng)))
+         (bound (variables-in atoms))
+         (body (loop for atom in atoms
+                     collect atom
+                     when (draw (booleans) prng)
+                       collect (list :when (draw-test bound prng 3)))))
+    (list* :- (draw-atom bound prng) body)))
+
+(defparameter *rules* (make-generator #'draw-rule "safe rules, as lists"))
+
+(defun part-as-list (part)
+  "PART of a rule as the list it was read from, by the exported readers alone."
+  (etypecase part
+    (rule (list* :- (part-as-list (rule-head part)) (mapcar #'part-as-list (rule-body part))))
+    (datalog-atom (cons (atom-relation part) (mapcar #'part-as-list (atom-arguments part))))
+    (guard (list :when (guard-description part)))
+    (logic-variable (logic-variable-name part))
+    ((or number string character symbol) part)))
+
+(deftest rules-read-back
+    (:suite rules :trials 500
+     :claim "A rule read by PARSE-RULE gives back, through its readers, the list it came from")
+  (with-factors ((form *rules*))
+    (let ((rule (parse-rule form :operators *operators*)))
+      (expect-equal form (part-as-list rule))
+      (expect (search "rule" (princ-to-string rule) :test #'char-equal)))))
+
+(deftest objects-in-lists
+    (:suite rules :claim "PARSE-RULE takes an atom or a guard, as an object, where it takes a list of one")
+  (let* ((x (make-logic-variable '?x)) (head (make-atom 'p (list x))) (atom (make-atom 'q (list x)))
+         (guard (make-guard #'evenp (list x))) (rule (parse-rule (list :- head atom guard '(r 1)))))
+    (expect (eq head (rule-head rule)))
+    (expect-equal (list atom guard) (subseq (rule-body rule) 0 2))
+    (expect-equal '(r 1) (part-as-list (third (rule-body rule))))))
+
+(deftest tests-of-parsed-rules
+    (:suite rules :trials 500
+     :claim "The function of a parsed test gives what the test's operators give")
+  (with-factors ((form (make-generator (lambda (prng) (draw-test '(?x ?y) prng 4))
+                                       "tests over ?x and ?y"))
+                 (x (integers 0 3)) (y (integers 0 3)))
+    (let* ((operators (list (cons '< #'list) (cons "starts" #'list) (cons 'and* #'vector)))
+           (guard (second (rule-body (parse-rule `(:- (p) (q ?x ?y) (:when ,form))
+                                                 :operators operators))))
+           (values (list (cons '?x x) (cons '?y y))))
+      (labels ((value (form)
+                 (cond ((assoc form values) (cdr (assoc form values)))
+                       ((atom form) form)
+                       (t (apply (cdr (assoc (first form) operators :test #'equal))
+                                 (mapcar #'value (rest form)))))))
+        (expect (equalp (value form)
+                        (apply (guard-function guard)
+                               (loop for v in (guard-variables guard)
+                                     collect (cdr (assoc (logic-variable-name v) values))))))))))
+
+(deftest constructors-read-back
+    (:suite rules :claim "Objects made by the constructors hold what they were given")
+  (let* ((x (make-logic-variable "x")) (function (lambda (x) x))
+         (guard (make-guard function (list x) :description '(anything at all)))
+         (atom (make-atom "right" (list x '?x "read")))
+         (rule (make-rule (make-atom "ok" (list x)) (list atom guard))))
+    (expect-equal "x" (logic-variable-name x))
+    (expect-equal "right" (atom-relation atom))
+    (expect (eq x (first (atom-arguments atom))))
+    (expect-equal '(?x "read") (rest (atom-arguments atom)))
+    (expect (eq function (guard-function guard)))
+    (expect-equal (list x) (guard-variables guard))
+    (expect-equal '(anything at all) (guard-description guard))
+    (expect-equal nil (guard-description (make-guard function '())))
+    (expect-equal (list atom guard) (rule-body rule))
+    (expect-equal "ok" (atom-relation (rule-head rule)))))
+
+(deftest objects-print
+    (:suite rules :claim "Rules, their parts and programs print as what they are")
+  (let* ((x (make-logic-variable "x")) (y (make-logic-variable '?y))
+         (guard (make-guard #'evenp (list x)))
+         (rule (make-rule (make-atom "ok" (list x)) (list (make-atom "is" (list x y)) guard))))
+    (expect (search "(:VARIABLE \"x\")" (princ-to-string x)))
+    (expect (search "?Y" (princ-to-string y)))
+    (expect (search "EVENP" (princ-to-string guard)))
+    (expect (search "(\"is\" (:VARIABLE \"x\") " (princ-to-string rule)))
+    (expect (search "1 rule" (princ-to-string (make-program (list rule)))))
+    (expect (search "0 rules" (princ-to-string (make-program '()))))))
+
+(deftest changes-to-what-was-given
+    (:suite rules :claim "Changing a list or a string after a rule was made of it leaves the rule alone")
+  (let* ((name (copy-seq "right")) (value (copy-seq "read")) (arguments (list value 2))
+         (atom (make-atom name arguments)) (body (list atom))
+         (rule (make-rule (make-atom "ok" '()) body)) (rules (list rule))
+         (program (make-program rules)))
+    (setf (char name 0) #\l (char value 0) #\d (second arguments) 3 (first body) nil
+          (first rules) nil)
+    (expect-equal "right" (atom-relation atom))
+    (expect-equal '("read" 2) (atom-arguments atom))
+    (expect-equal (list atom) (rule-body rule))
+    (expect-equal (list rule) (program-rules program))))
+
+;;; What is refused
+
+(defun circular (&rest items)
+  "ITEMS as a list whose end is its start."
+  (let ((list (copy-list items))) (setf (cdr (last list)) list) list))
+
+(deftest malformed-rules
+    (:suite rules :claim "A list that is no rule signals MALFORMED-RULE, with the form and the reason")
+  (dolist (form (list 3 "p" nil :- '(:-) '(:- (p) . 3) '(p . 1) (circular 'p 1) (circular :- '(p))
+                      (list :- (circular 'p 1)) '((p) 1) '(:p 1) '(?p 1) '(3 1) '(nil 1) '(not (p))
+                      '(p ?) '(p (1 2)) '(:- 3 (p)) '(:- (p) 3) '(:- (p) q) '(:- (p) (not (q)))
+                      '(:- (p) (:unknown 1)) '(:- (p) (:when)) '(:- (p) (:when 1 2))
+                      '(:- (p) (:when (unknown 1))) '(:- (p) (:when ("<" 1 2)))
+                      '(:- (p) (:when (< 1 . 2))) '(:- (p) (:when ((< 1) 2)))
+                      '(:- (p) (q ?x) (:when (< ? 1)))
+                      (list :- '(p) (list :when (circular '< 1)))
+                      (list :- '(p) (list :when (let ((x (list '< 1 1))) (setf (second x) x))))))
+    (let ((condition (signaled 'malformed-rule
+                               (lambda () (parse-rule form :operators *operators*)))))
+      (expect condition (format nil "~S" (type-of form)))
+      (when condition
+        (expect (typep condition 'datalog-error))
+        (expect (plusp (length (malformed-rule-reason condition))))
+        (malformed-rule-form condition)
+        (expect (< (length (princ-to-string condition)) 800))))))
+
+(deftest depth-of-tests
+    (:suite rules :claim "A test may be nested 100 calls deep, and no deeper")
+  (flet ((nested (depth)
+           (let ((form 1)) (dotimes (i depth form) (setf form (list 'and* form))))))
+    (expect (parse-rule (list :- '(p) (list :when (nested 99))) :operators *operators*))
+    (expect (signaled 'malformed-rule
+                      (lambda () (parse-rule (list :- '(p) (list :when (nested 100)))
+                                             :operators *operators*))))
+    (expect (signaled 'malformed-rule
+                      (lambda () (parse-rule (list :- '(p) (list :when (nested 100000)))
+                                             :operators *operators*))))))
+
+(deftest no-operators-by-default
+    (:suite rules :claim "Without OPERATORS, no test with a call is accepted, not even one of Common Lisp")
+  (expect-signals malformed-rule (parse-rule '(:- (p) (q ?x) (:when (< ?x 1)))))
+  (expect-signals malformed-rule (parse-rule '(:- (p) (:when (delete-file "x"))))))
+
+(deftest unsafe-rules
+    (:suite rules :claim "A variable that no atom of the body holds signals UNSAFE-RULE, which names it")
+  (flet ((unbound (form)
+           (let ((condition (signaled 'unsafe-rule
+                                      (lambda () (parse-rule form :operators *operators*)))))
+             (and condition
+                  (typep (unsafe-rule-rule condition) 'rule)
+                  (search "nothing gives a value" (princ-to-string condition))
+                  (mapcar #'logic-variable-name (unsafe-rule-variables condition))))))
+    (expect-equal '(?x) (unbound '(p ?x)))
+    (expect-equal '(?x) (unbound '(:- (p ?x))))
+    (expect-equal '(?y) (unbound '(:- (p ?x ?y) (q ?x))))
+    (expect-equal '(?y ?w) (unbound '(:- (p ?x ?y ?w ?y) (q ?x) (r ?z))))
+    (expect-equal '(?y) (unbound '(:- (p ?x) (q ?x) (:when (< ?x ?y)))))
+    (expect-equal nil (unbound '(:- (p ?x ?x) (:when (< ?x 2)) (q ?x)))))
+  (expect-signals unsafe-rule (make-rule (make-atom "p" (list (make-logic-variable "x")))
+                                         (list (make-atom "q" (list "x"))))))
+
+(deftest arguments-of-constructors
+    (:suite rules :claim "The constructors refuse arguments of the wrong type")
+  (expect-signals argument-error (make-logic-variable 3))
+  (expect-signals argument-error (make-logic-variable nil))
+  (expect-signals argument-error (make-atom 3 '()))
+  (expect-signals argument-error (make-atom 'p 3))
+  (expect-signals argument-error (make-atom 'p '(1 . 2)))
+  (expect-signals argument-error (make-atom 'p (circular 1)))
+  (expect-signals no-term-key (make-atom 'p (list (list 1))))
+  (expect-signals argument-error (make-guard 'car '()))
+  (expect-signals argument-error (make-guard #'car '(?x)))
+  (expect-signals argument-error (make-rule '(p) '()))
+  (expect-signals argument-error (make-rule (make-atom 'p '()) '((q))))
+  (expect-signals argument-error (make-program '((p))))
+  (expect-signals argument-error (combine-programs (make-program '()) '((p))))
+  (expect-signals argument-error (parse-rule '(p) :operators '(<)))
+  (expect-signals argument-error (parse-rule '(p) :operators '((< . <)))))
+
+(deftest junk-as-rules
+    (:suite rules :trials 1000 :evidence (:max-failure-rate 1/200)
+     :claim "Whatever it is given, PARSE-RULE returns a rule or signals a DATALOG-ERROR")
+  (with-factors ((form (make-generator
+                        (lambda (prng)
+                          (labels ((junk (depth)
+                                     (if (or (zerop depth) (zerop (prng-below prng 3)))
+                                         (pick (list :- :when 'not '? '?x 'p "p" 1 nil '< #\a) prng)
+                                         (let ((list (loop repeat (prng-below prng 5)
+                                                           collect (junk (1- depth)))))
+                                           (if (zerop (prng-below prng 8)) (cons 'p 1) list)))))
+                            (let ((form (junk 4)))
+                              (if (draw (booleans) prng) (list :- '(p) form '(q ?x)) form))))
+                        "junk")))
+    (expect (typep (handler-case (parse-rule form :operators *operators*)
+                     (datalog-error (condition) condition))
+                   '(or rule datalog-error)))))
+
+(defun symbols-in (package)
+  "How many symbols PACKAGE has of its own."
+  (let ((count 0))
+    (do-symbols (symbol package count)
+      (when (eq (symbol-package symbol) package) (incf count)))))
+
+(deftest nothing-is-interned
+    (:suite rules :claim "Making rules out of strings adds no symbol to any package")
+  (let* ((packages (list-all-packages)) (before (mapcar #'symbols-in packages)))
+    (loop for i below 50
+          for name = (format nil "a-name-from-a-stranger-~D" i)
+          do (make-program
+              (list (make-rule (make-atom name (list (make-logic-variable name)))
+                               (list (make-atom name (list (make-logic-variable name) name)))))))
+    (expect-equal before (mapcar #'symbols-in packages))))
+
+(deftest combined-programs
+    (:suite rules :claim "COMBINE-PROGRAMS joins the rules of programs in order")
+  (let ((a (make-program (list (parse-rule '(p 1)) (parse-rule '(p 2)))))
+        (b (make-program (list (parse-rule '(p 3))))))
+    (expect-equal (append (program-rules a) (program-rules b))
+                  (program-rules (combine-programs a b)))
+    (expect-equal (append (program-rules b) (program-rules a) (program-rules b))
+                  (program-rules (combine-programs b a b)))
+    (expect-equal '() (program-rules (combine-programs)))))

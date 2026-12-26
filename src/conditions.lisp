@@ -9,9 +9,10 @@
 
 (defun %briefly (object)
   "OBJECT printed as by PRIN1, but short, on one line, and safe for circular data."
-  (let ((*print-length* 8) (*print-level* 5) (*print-circle* t) (*print-pretty* nil)
-        (*print-readably* nil))
-    (prin1-to-string object)))
+  (let* ((*print-length* 8) (*print-level* 5) (*print-circle* nil) (*print-pretty* nil)
+         (*print-readably* nil)
+         (text (prin1-to-string object)))
+    (if (> (length text) 300) (concatenate 'string (subseq text 0 300) "...") text)))
 
 (define-condition datalog-error (error)
   ()
@@ -32,3 +33,30 @@
   (if (typep value type)
       value
       (error 'argument-error :datum value :expected-type type :argument argument)))
+
+(define-condition no-term-key (datalog-error)
+  ((object :initarg :object :reader no-term-key-object :documentation "The object."))
+  (:report (lambda (condition stream)
+             (format stream "~A can't be a constant: ~S has no method for it."
+                     (%briefly (no-term-key-object condition)) 'term-key)))
+  (:documentation "An object was used as a constant, and TERM-KEY has no method for it."))
+
+(define-condition malformed-rule (datalog-error)
+  ((form :initarg :form :reader malformed-rule-form
+         :documentation "The rule or the part of one that is wrong.")
+   (reason :initarg :reason :reader malformed-rule-reason
+           :documentation "What is wrong with it, a string."))
+  (:report (lambda (condition stream)
+             (format stream "In ~A, ~A." (%briefly (malformed-rule-form condition))
+                     (malformed-rule-reason condition))))
+  (:documentation "A list doesn't have the form of a rule, or of a part of one."))
+
+(define-condition unsafe-rule (datalog-error)
+  ((rule :initarg :rule :reader unsafe-rule-rule :documentation "The RULE.")
+   (variables :initarg :variables :reader unsafe-rule-variables
+              :documentation "The LOGIC-VARIABLEs that nothing gives a value."))
+  (:report (lambda (condition stream)
+             (format stream "In ~A, nothing gives a value to ~{~A~^, ~}."
+                     (%briefly (%form (unsafe-rule-rule condition)))
+                     (mapcar (lambda (v) (%briefly (%form v))) (unsafe-rule-variables condition)))))
+  (:documentation "A variable in the head of a rule or in a test is in no atom of its body."))

@@ -17,6 +17,9 @@
   :pathname "src/"
   :components ((:file "packages")
                (:file "conditions")
+               (:file "values")
+               (:file "rules")
+               (:file "parse")
                (:file "cl-datalog"))
   :in-order-to ((test-op (test-op "cl-datalog/test"))))
 
@@ -33,6 +36,8 @@
   :pathname "tests/"
   :components ((:file "packages")
                (:file "conditions")
+               (:file "values")
+               (:file "rules")
                (:file "cl-datalog"))
   :perform (test-op (op c)
              (uiop:symbol-call '#:cl-falsify '#:test-system "CL-DATALOG-TEST:ALL"

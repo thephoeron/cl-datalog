@@ -30,7 +30,10 @@
     (:suite conditions :claim "A report of a circular or very long value is short, and ends")
   (let ((circle (list 1 2 3)))
     (setf (cdddr circle) circle)
-    (dolist (value (list circle (make-list 100000 :initial-element 7)))
+    (dolist (value (list circle (make-list 100000 :initial-element 7)
+                         (let ((wide (list 1)))
+                           (dotimes (i 9 wide)
+                             (setf wide (make-list 9 :initial-element wide))))))
       (let ((condition (signaled 'argument-error
                                  (lambda () (cl-datalog::%check-argument value 'string 'name)))))
-        (expect (< (length (princ-to-string condition)) 200))))))
+        (expect (< (length (princ-to-string condition)) 400))))))
