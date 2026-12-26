@@ -18,6 +18,8 @@
   (scope nil :read-only t)
   ;; True if the model is finished, so that nothing may be added to it.
   (question nil :read-only t)
+  ;; True if atoms also match the values that a relation with a lattice had before.
+  (history nil)
   ;; The numbers below this one stand for constants of the model. In a question, computed values
   ;; that the model hasn't got have the numbers from there on, in a table of their own.
   (known most-positive-fixnum :type fixnum)
@@ -53,7 +55,7 @@ that it sees, or NIL if that has no part in what follows from it."
   (let ((model (%search-model search)))
     (setf (%search-known search) (%constants-count (%model-constants model))
           (%search-others search) (%make-constants)
-          (%search-end search) (model-size model)))
+          (%search-end search) (%model-end model)))
   search)
 
 (defun %number-for (object search)
@@ -151,13 +153,19 @@ the number RULE-TAG. SCOPE-TAG is NIL, or the number of a tag to add at the end.
 
 ;;; An atom
 
+(defclass %candidates (datalog-atom)
+  ((elsewhere :initarg :elsewhere :reader %candidates-relation
+              :documentation "The relation in which to look, which isn't one of the model."))
+  (:documentation "An atom that matches the facts of a relation from elsewhere, whatever their
+place and their tag."))
+
 (defun %relation-for (atom search)
   "The relation that ATOM is about. If the model is finished and has none, a new one, empty."
   (let ((model (%search-model search)))
-    (if (%search-question search)
-        (let ((name (atom-relation atom)) (arity (length (atom-arguments atom))))
-          (or (%find-relation name arity model) (%make-relation name arity)))
-        (%relation-of atom model))))
+    (cond ((typep atom '%candidates) (%candidates-relation atom))
+          ((not (%search-question search)) (%relation-of atom model))
+          (t (let ((name (atom-relation atom)) (arity (length (atom-arguments atom))))
+               (or (%find-relation name arity model) (%make-relation name arity)))))))
 
 (defun %index-for (columns relation search)
   "The index of RELATION on COLUMNS, or NIL if every fact had better be compared. A finished
@@ -200,12 +208,14 @@ value, and a list of conses of a column and a register that must agree after tha
   "A function that takes the next closure of the chain and gives the closure that calls it for
 each match of ATOM. It is to be called once the registers of SEARCH are made. POSITION is that
 of ATOM among the atoms of the body, or NIL inside an aggregate. RANGE says which facts to look
-at: :ALL, :OLD for what was known before the last round, or :NEW for what that round found.
-INDEXED says whether to look known values up in an index or to compare every fact with them."
+at: :ALL, :OLD for what was known before the last round, :NEW for what that round found, or
+:ELSEWHERE for %CANDIDATES. INDEXED says whether to look known values up in an index or to compare every fact with them."
   (multiple-value-bind (columns known taken repeated) (%split-arguments atom search)
-    (let* ((tagged (and (%model-visible (%search-model search)) t))
+    (let* ((tagged (and (%model-visible (%search-model search)) (not (eq range :elsewhere))))
            (relation (%relation-for atom search))
            (counter (%search-counter search))
+           (lattice (and (%relation-lattice relation)
+                         (not (and position (%search-history search)))))
            (index (and indexed (%index-for columns relation search)))
            (keys (coerce known 'simple-vector)))
       (multiple-value-bind (tested wanted)
@@ -218,7 +228,10 @@ INDEXED says whether to look known values up in an index or to compare every fac
                 (declare (type simple-vector registers sources targets))
                 (flet ((match (rows)
                          (declare (type %rows rows))
-                         (let ((end (if (eq range :old) (%search-old search) (%search-end search))))
+                         (let ((end (case range
+                                      (:old (%search-old search))
+                                      (:elsewhere most-positive-fixnum)
+                                      (t (%search-end search)))))
                            (declare (type fixnum end))
                            (loop for i of-type fixnum
                                    from (if (eq range :new)
@@ -229,7 +242,8 @@ INDEXED says whether to look known values up in an index or to compare every fac
                                  while (< (%row-place row) end)
                                  ;; What the body doesn't trust is passed over before
                                  ;; anything else is done with it.
-                                 when (or (not tagged) (%visible-p (%row-tag row) search))
+                                 when (and (or (not tagged) (%visible-p (%row-tag row) search))
+                                           (not (and lattice (%replaced-p row))))
                                    do (%step counter)
                                       (when (%agree-p row tested registers wanted)
                                         (dotimes (j (length sources))
@@ -310,6 +324,7 @@ values."
                  (loop for i of-type fixnum from 0 below (%rows-count rows)
                        for row = (svref (%rows-data rows) i)
                          thereis (and (or (not tagged) (%visible-p (%row-tag row) search))
+                                      (not (%replaced-p row))
                                       (progn (%step counter) t)
                                       (%agree-p row tested (%search-registers search) wanted)))))
           (lambda (next)
@@ -323,9 +338,10 @@ values."
                      (unless (match-in-p (%relation-rows relation)) (funcall next))))
                   ;; Without tags, the key of the arguments is that of the fact.
                   (t (lambda ()
-                       (if (gethash (key) (%relation-table relation))
-                           (%step counter)
-                           (funcall next)))))))))))
+                       (let ((row (gethash (key) (%relation-table relation))))
+                         (if (and row (not (%replaced-p row)))
+                             (%step counter)
+                             (funcall next))))))))))))
 
 ;;; Aggregates
 
@@ -408,16 +424,18 @@ the value it has. Go on unless there is no result."
   (or (not (typep argument 'logic-variable))
       (member (logic-variable-name argument) bound :test #'equal)))
 
-(defun %best-atom (atoms bound)
+(defun %best-atom (atoms bound &optional (size (constantly 0)))
   "The one of ATOMS, a list of lists that start with an atom, to match next, when the variables
 whose names are in BOUND have values: one with every argument known, or else the one with the
-most, and the first of those."
-  (let ((best nil) (score -1))
+most, and of those the one for which SIZE gives the least, and the first."
+  (declare (type function size))
+  (let ((best nil) (score -1) (least 0))
     (dolist (item atoms best)
-      (let* ((atom (first item))
+      (let* ((atom (first item)) (size (funcall size atom))
              (known (count-if (lambda (a) (%known-p a bound)) (atom-arguments atom)))
              (value (if (= known (length (atom-arguments atom))) most-positive-fixnum known)))
-        (when (> value score) (setf best item score value))))))
+        (when (or (> value score) (and (= value score) (< size least)))
+          (setf best item score value least size))))))
 
 (defun %chain (makers last)
   "The closure that MAKERS, functions from the next closure to one before it, make of LAST."
@@ -429,9 +447,14 @@ an atom, its position or NIL, and a range. If one has a fourth element that is t
 be matched first."
   (let ((naive (eq (model-strategy (%search-model search)) :naive))
         (first (find-if #'fourth atoms)) (makers '())
+        ;; When facts that went are looked for again, the relations are about as big as they
+        ;; will be. Otherwise most are still empty.
+        (size (if (find :elsewhere atoms :key #'third)
+                  (lambda (atom) (%rows-count (%relation-rows (%relation-for atom search))))
+                  (constantly 0)))
         (bound (mapcar #'make-logic-variable (%search-bound search))))
     (loop while atoms
-          do (let ((item (or first (if naive (first atoms) (%best-atom atoms (%search-bound search))))))
+          do (let ((item (or first (if naive (first atoms) (%best-atom atoms (%search-bound search) size)))))
                (destructuring-bind (atom position range &optional first) item
                  (declare (ignore first))
                  (push (%compile-atom atom position range (not naive) search) makers)
@@ -442,10 +465,11 @@ be matched first."
       (%bind (%given-variables element) search))
     (nreverse makers)))
 
-(defun %compile-body (body search &key new)
+(defun %compile-body (body search &key new candidates)
   "A list of functions, for %CHAIN, that match BODY. The strategy of the model says how. If NEW
 is the position of an atom among those of BODY, that one is matched against the facts of the
-last round alone, and those before it against older ones, so that no match is found twice."
+last round alone, and those before it against older ones, so that no match is found twice.
+CANDIDATES is NIL, or a %CANDIDATES to match before anything else."
   (let ((atoms (loop for atom in (%positive-atoms body)
                      for i from 0
                      collect (cond ((or (null new) (> i new)) (list atom i :all))
@@ -453,4 +477,5 @@ last round alone, and those before it against older ones, so that no match is fo
                                    (t (list atom i :old))))))
     (when (%model-visible (%search-model search))
       (setf (%search-tags search) (make-array (length atoms) :initial-element 0)))
-    (%compile-elements body search atoms)))
+    (%compile-elements body search
+                       (if candidates (cons (list candidates nil :elsewhere t) atoms) atoms))))

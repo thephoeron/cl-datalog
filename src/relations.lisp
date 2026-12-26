@@ -90,14 +90,29 @@
   (columns '() :type list :read-only t)
   (table (make-hash-table) :type hash-table :read-only t))
 
-(defstruct (%relation (:constructor %make-relation (name arity)) (:copier nil) (:predicate nil))
+(defstruct (%relation (:constructor %make-relation (name arity))
+                      (:constructor %share-relation (name arity rows table indexes lattice))
+                      (:copier nil) (:predicate nil))
   "The facts of one relation: a name with a number of arguments."
   (name nil :read-only t)
   (arity 0 :type fixnum :read-only t)
   (rows (%make-rows) :type %rows :read-only t)
   ;; From the key of a tag and all the arguments to the row.
   (table (make-hash-table) :type hash-table :read-only t)
-  (indexes '() :type list))
+  (indexes '() :type list)
+  ;; For a relation with a lattice: its LATTICE, a table from the key of all the arguments but
+  ;; the last to the row that has the value now, and one from the place of a row that took over
+  ;; from another to a cons of that and the number of the value that was joined to its own.
+  (lattice nil)
+  (values (make-hash-table) :type hash-table :read-only t)
+  (origins (make-hash-table) :type hash-table :read-only t))
+
+;;; A row whose value has been raised stays where it is, with -1 for a tag.
+
+(declaim (inline %replaced-p))
+(defun %replaced-p (row)
+  "True if another row has taken the place of ROW, of a relation with a lattice."
+  (= -1 (%row-tag row)))
 
 (defun %put-in-index (row index)
   "Add ROW to INDEX."
@@ -121,6 +136,13 @@
       (let ((index (%fill-index (%make-index columns) relation)))
         (push index (%relation-indexes relation))
         index)))
+
+(defun %relation-for-reading (relation)
+  "A relation with the rows of RELATION, which must not be added to. An index made for it isn't
+put in RELATION."
+  (%share-relation (%relation-name relation) (%relation-arity relation)
+                   (%relation-rows relation) (%relation-table relation)
+                   (%relation-indexes relation) (%relation-lattice relation)))
 
 (defun %put-in-relation (row key relation)
   "Add ROW, whose key with its tag is KEY and isn't in RELATION yet."

@@ -54,11 +54,21 @@ change later."
 
 ;;; A table that gives each constant a number, from 0. The engine works with the numbers.
 
-(defstruct (%constants (:constructor %make-constants ()) (:copier nil) (:predicate nil))
+(defstruct (%constants (:constructor %make-constants (&optional numbers objects count))
+                       (:copier nil) (:predicate nil))
   "The constants of one model, each with its number."
   (numbers (make-hash-table :test 'equal) :type hash-table)
   (objects (make-array 64) :type simple-vector)
   (count 0 :type fixnum))
+
+(defun %copy-constants (constants)
+  "CONSTANTS in a table of their own, with the same numbers."
+  (let ((numbers (make-hash-table :test 'equal
+                                  :size (max 64 (* 2 (%constants-count constants))))))
+    (maphash (lambda (key number) (setf (gethash key numbers) number))
+             (%constants-numbers constants))
+    (%make-constants numbers (copy-seq (%constants-objects constants))
+                     (%constants-count constants))))
 
 (defun %find-constant (object constants)
   "The number of OBJECT in CONSTANTS, or NIL if it isn't there."

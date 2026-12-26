@@ -22,7 +22,8 @@ functions that rules call always give the same for the same arguments."))
   ((fact :initarg :fact :reader proof-fact :documentation "The fact, as a list.")
    (tag :initarg :tag :reader proof-tag :documentation "Its tag, or NIL.")
    (rule :initarg :rule :reader proof-rule
-         :documentation "The RULE that it follows by, or NIL if it was given.")
+         :documentation "The RULE that it follows by, or NIL if it was given, or the LATTICE that
+joins the values of the two premises.")
    (bindings :initarg :bindings :reader proof-bindings
              :documentation "The values of the variables of the rule that aren't an aggregate's
 own, as an alist from their names.")
@@ -73,8 +74,12 @@ HEAD, and returns true if they agree with HEAD."
   "A function of a row that looks for a match of RULE that gives it, among the facts before it. It
 returns true if there is one, the rows of the facts that match, and the bindings."
   (let* ((search (%start-question (%make-search model counter (rule-scope rule) :question t)))
+         (complete (%complete-atoms rule (program-lattices (model-program model))))
          (head (rule-head rule)) (head-matches-p (%head-matcher head search)))
     (declare (type function head-matches-p))
+    ;; The fact may have been found from values that have been raised since.
+    (setf (%search-history search)
+          (null (intersection complete (%positive-atoms (rule-body rule)))))
     (%bind (%atom-variables head) search)
     (let* ((makers (%compile-body (rule-body rule) search))
            (premises (%premise-finder (%positive-atoms (rule-body rule)) search))
@@ -110,13 +115,27 @@ returns true if there is one, the rows of the facts that match, and the bindings
             (loop for place across places
                   do (setf key (%extend-key key (svref (%search-registers search) place))))
             (let ((row (gethash key (%relation-table relation))))
-              (when (and row (or (not (%model-visible model)) (%visible-p tag search))
+              (when (and row (not (%replaced-p row))
+                         (or (not (%model-visible model)) (%visible-p tag search))
                          (or (null first) (< (%row-place row) (%row-place first))))
                 (setf first row)))))))))
 
+(defun %joined-rows (row name model)
+  "For ROW, of the relation named NAME, the row whose value was raised to its own, and one with the
+value that was joined to that. Or NIL, and ROW itself, if that value alone is that of ROW."
+  (let* ((relation (%find-relation name (- (length row) +first-argument+) model))
+         (last (1- (length row)))
+         (origin (gethash (%row-place row) (%relation-origins relation))))
+    (if (or (null origin) (eql (cdr origin) (svref row last)))
+        (values nil row)
+        (let ((joined (copy-seq row)))
+          (setf (svref joined last) (cdr origin))
+          (values (car origin) joined)))))
+
 (defun %reasons (row name model counter)
   "The reasons for the fact in ROW, of the relation named NAME, and for all that it rests on: a
-list of lists of a row, a name, a rule, bindings and rows, the first facts first."
+list of lists of a row, a name, a rule, bindings, rows, and the two rows of %JOINED-ROWS, the
+first facts first."
   (let ((rules (%rules-by-relation (model-program model))) (compiled (make-hash-table))
         (known (make-hash-table)) (left (list (cons row name))) (reasons '()))
     (flet ((reason (row name)
@@ -128,42 +147,55 @@ list of lists of a row, a name, a rule, bindings and rows, the first facts first
                                      (setf (gethash rule compiled)
                                            (%compile-reason rule model counter))))
                             row)
-                 (when found (return (list row name rule bindings rows)))))))
+                 (when found (return (list rule bindings rows)))))))
       (loop while left
             do (destructuring-bind (row . name) (pop left)
                  (unless (gethash (%row-place row) known)
                    (setf (gethash (%row-place row) known) t)
-                   (if (< (%row-place row) (%model-given model))
-                       (push (list row name nil '() '()) reasons)
-                       (let ((reason (reason row name)))
-                         (push reason reasons)
-                         (loop for atom in (%positive-atoms (rule-body (third reason)))
-                               for premise in (fifth reason)
-                               do (push (cons premise (atom-relation atom)) left))))))))
+                   (multiple-value-bind (before joined) (%joined-rows row name model)
+                     (destructuring-bind (rule bindings rows)
+                         (if (%given-p (%row-place row) model)
+                             (list nil '() '())
+                             (reason joined name))
+                       (push (list row name rule bindings rows before joined) reasons)
+                       (when before (push (cons before name) left))
+                       (when rule
+                         (loop for atom in (%positive-atoms (rule-body rule))
+                               for premise in rows
+                               do (push (cons premise (atom-relation atom)) left)))))))))
     (sort reasons #'< :key (lambda (reason) (%row-place (first reason))))))
+
+(defun %proof-from (reasons model)
+  "The proof of the last fact of REASONS, made by %REASONS."
+  (let ((proofs (make-hash-table)) (proof nil))
+    (flet ((proofs-of (rows) (loop for row in rows collect (gethash (%row-place row) proofs)))
+           (make (row name rule bindings premises)
+             (make-instance 'proof :fact (cons name (%row-arguments row model))
+                                   :tag (and (%model-visible model)
+                                             (%constant (%row-tag row) (%model-tags model)))
+                                   :rule rule :bindings bindings :premises premises)))
+      ;; The first facts first, so that the premises of each are there, and are shared.
+      (loop for (row name rule bindings rows before joined) in reasons
+            do (setf proof (make joined name rule bindings (proofs-of rows)))
+               (when before
+                 (setf proof (make row name
+                                   (%relation-lattice
+                                    (%find-relation name (- (length row) +first-argument+) model))
+                                   '() (append (proofs-of (list before)) (list proof)))))
+               (setf (gethash (%row-place row) proofs) proof)))
+    proof))
 
 (defun explain (model fact &key scope counter (max-steps 100000000) max-seconds)
   "A PROOF of FACT, an atom without variables as an object or a list, in MODEL, or NIL if MODEL
 hasn't got it. If MODEL has tags, that is the first such fact that a rule with SCOPE would see.
-The functions in rules are called again. COUNTER, MAX-STEPS and MAX-SECONDS are as for
+The functions in rules are called again. The value of a relation with a lattice may be a join:
+then the PROOF-RULE is the LATTICE, and the premises are proofs of two facts with the values
+joined. COUNTER, MAX-STEPS and MAX-SECONDS are as for
 EVALUATE."
   (%check-argument model 'model 'model)
-  (let ((atom (%fact-atom fact)) (proofs (make-hash-table)) (proof nil))
+  (let ((atom (%fact-atom fact)))
     (%call-counting
      counter max-steps max-seconds
      (lambda (counter)
        (let ((row (%first-row atom model scope counter)))
-         ;; The first facts first, so that the premises of each are there, and are shared.
-         (when row
-           (loop for (row name rule bindings rows) in (%reasons row (atom-relation atom) model
-                                                                counter)
-                 do (setf proof (make-instance
-                                 'proof
-                                 :fact (cons name (%row-arguments row model))
-                                 :tag (and (%model-visible model)
-                                           (%constant (%row-tag row) (%model-tags model)))
-                                 :rule rule :bindings bindings
-                                 :premises (loop for r in rows
-                                                 collect (gethash (%row-place r) proofs)))
-                          (gethash (%row-place row) proofs) proof)))
-         proof)))))
+         (and row (%proof-from (%reasons row (atom-relation atom) model counter) model)))))))

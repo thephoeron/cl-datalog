@@ -116,19 +116,24 @@ MAX-STEPS or MAX-SECONDS. What the counter was told before holds again afterward
   ((program :initarg :program :reader model-program :documentation "The PROGRAM evaluated.")
    (strategy :initarg :strategy :reader model-strategy
              :documentation "How it was evaluated: :SEMI-NAIVE or :NAIVE.")
-   (relations :initform (make-hash-table :test 'equal) :reader %model-relations
+   (relations :initform (make-hash-table :test 'equal) :initarg :relations :reader %model-relations
               :documentation "From a list of a name and an arity to a relation.")
-   (constants :initform (%make-constants) :reader %model-constants
+   (constants :initform (%make-constants) :initarg :constants :reader %model-constants
               :documentation "The constants, each with its number.")
-   (size :initform 0 :accessor model-size
-         :documentation "How many facts there are, those given included.")
+   (end :initform 0 :initarg :end :accessor %model-end
+        :documentation "The place of the next fact.")
+   (replaced :initform 0 :initarg :replaced :accessor %model-replaced
+             :documentation "How many rows have been replaced by one with a greater value.")
+   (joined :initform '() :accessor %model-joined
+           :documentation "The facts given for relations with a lattice, as atoms.")
    (given :initform 0 :accessor %model-given
-          :documentation "How many facts were given. They are the first ones.")
-   (rounds :initform 0 :accessor model-rounds
+          :documentation "How many facts were given, if they are the first ones, or a table whose
+keys are their places.")
+   (rounds :initform 0 :initarg :rounds :accessor model-rounds
            :documentation "How many rounds it took, the last one, which found nothing, included.")
    (steps :initform 0 :accessor model-steps
           :documentation "How many steps it took. A step is one fact compared with one atom.")
-   (tags :initform (%make-constants) :reader %model-tags
+   (tags :initform (%make-constants) :initarg :tags :reader %model-tags
          :documentation "The tags, each with its number.")
    (visible :initform nil :initarg :visible :reader %model-visible
             :documentation "The function of a scope and a tag that says whether a rule with that
@@ -139,12 +144,17 @@ or NIL if there are no tags.")
    (scope-tag :initform nil :initarg :scope-tag :reader %model-scope-tag
               :documentation "The function of a scope that gives a tag for all that a rule with it
 sees, or NIL if no rule needs it.")
-   (combined :initform (make-hash-table) :reader %model-combined
+   (combined :initform (make-hash-table) :initarg :combined :reader %model-combined
              :documentation "What COMBINE gave, from a key of two numbers to a number.")
    (max-facts :initarg :max-facts :reader %model-max-facts
               :documentation "The limit on facts, or NIL."))
   (:documentation "All that follows from a program and some facts. A finished one never
 changes, so any number of threads may read it."))
+
+(defun model-size (model)
+  "How many facts MODEL has, those given included."
+  (%check-argument model 'model 'model)
+  (- (%model-end model) (%model-replaced model)))
 
 (defmethod print-object ((object model) stream)
   "How many facts it has."
@@ -158,29 +168,77 @@ changes, so any number of threads may read it."))
 (defun %ensure-relation (name arity model)
   "The relation of MODEL named NAME with ARITY arguments, made if there is none."
   (or (%find-relation name arity model)
-      (setf (gethash (list name arity) (%model-relations model)) (%make-relation name arity))))
+      (let ((relation (%make-relation name arity)))
+        (setf (%relation-lattice relation)
+              (third (find-if (lambda (item) (and (equal name (first item)) (eql arity (second item))))
+                              (program-lattices (model-program model))))
+              (gethash (list name arity) (%model-relations model)) relation))))
 
 (defun %relation-of (atom model)
   "The relation of MODEL that ATOM is about, made if there is none."
   (%ensure-relation (atom-relation atom) (length (atom-arguments atom)) model))
 
+(defun %check-max-facts (model)
+  "Signal LIMIT-EXCEEDED if MODEL can't have one fact more."
+  (let ((limit (%model-max-facts model)))
+    (when limit
+      (let ((size (- (the fixnum (%model-end model)) (the fixnum (%model-replaced model)))))
+        (when (>= size limit) (%limit-exceeded :facts limit (1+ size)))))))
+
+(defun %make-row (tag registers places model)
+  "The next row of MODEL, with the number TAG for a tag and the numbers that REGISTERS holds at
+PLACES as arguments."
+  (declare (type simple-vector registers places))
+  (let ((row (make-array (+ +first-argument+ (length places)))) (place (%model-end model)))
+    (declare (type fixnum place))
+    (setf (svref row 0) place (svref row 1) tag (%model-end model) (1+ place))
+    (dotimes (i (length places) row)
+      (setf (svref row (+ +first-argument+ i)) (svref registers (svref places i))))))
+
 (defun %add-fact (tag registers places relation model)
   "Add to RELATION the fact with the number TAG for a tag and the numbers that REGISTERS holds
 at PLACES as arguments. Return true if it is new."
   (declare (type simple-vector registers places) (type fixnum tag))
-  (let ((key tag) (count (length places)))
-    (dotimes (i count) (setf key (%extend-key key (svref registers (svref places i)))))
-    (unless (gethash key (%relation-table relation))
-      (let ((row (make-array (+ +first-argument+ count))) (place (model-size model))
-            (limit (%model-max-facts model)))
-        (declare (type fixnum place))
-        (when (and limit (>= place limit)) (%limit-exceeded :facts limit (1+ place)))
-        (setf (svref row 0) place (svref row 1) tag)
-        (dotimes (i count)
-          (setf (svref row (+ +first-argument+ i)) (svref registers (svref places i))))
-        (%put-in-relation row key relation)
-        (setf (model-size model) (1+ place))
-        t))))
+  (if (%relation-lattice relation)
+      (%join-fact registers places relation model)
+      (let ((key tag))
+        (dotimes (i (length places))
+          (setf key (%extend-key key (svref registers (svref places i)))))
+        (unless (gethash key (%relation-table relation))
+          (%check-max-facts model)
+          (%put-in-relation (%make-row tag registers places model) key relation)
+          t))))
+
+(defun %join-fact (registers places relation model)
+  "Join the value of the fact with the numbers that REGISTERS holds at PLACES as arguments to the
+one that RELATION, which has a lattice, has for the same key. Return true if that changes it."
+  (declare (type simple-vector registers places))
+  (let* ((last (1- (length places))) (constants (%model-constants model)) (key 0)
+         (value (svref registers (svref places last))))
+    (declare (type fixnum last value))
+    (dotimes (i last) (setf key (%extend-key key (svref registers (svref places i)))))
+    (let* ((old (gethash key (%relation-values relation)))
+           (joined (cond ((null old) value)
+                         ((= value (the fixnum (svref old (+ +first-argument+ last)))) value)
+                         (t (%intern-constant
+                             (funcall (the function (lattice-join (%relation-lattice relation)))
+                                      (%constant (svref old (+ +first-argument+ last)) constants)
+                                      (%constant value constants))
+                             constants))))
+           (whole (%extend-key key joined)))
+      (declare (type fixnum joined))
+      ;; A value that was there before can't be greater, unless the join isn't one.
+      (unless (gethash whole (%relation-table relation))
+        (unless old (%check-max-facts model))
+        (let ((row (%make-row 0 registers places model)))
+          (setf (svref row (+ +first-argument+ last)) joined)
+          (when old
+            (setf (svref old 1) -1
+                  (gethash (%row-place row) (%relation-origins relation)) (cons old value))
+            (incf (%model-replaced model)))
+          (setf (gethash key (%relation-values relation)) row)
+          (%put-in-relation row whole relation)
+          t)))))
 
 (defun %counting-vector (count)
   "The vector of the numbers from 0 below COUNT."
@@ -218,18 +276,32 @@ ARGUMENTS."
   (loop for i from +first-argument+ below (length (the simple-vector row))
         collect (%constant (svref row i) (%model-constants model))))
 
-(defun map-facts (function model)
-  "Call FUNCTION on each fact of MODEL: on the name of its relation, a fresh list of its
-arguments, and its tag, which is NIL if the model has no tags. The order is that in which they
-were found. Return NIL."
-  (%check-argument function 'function 'function)
-  (let ((all (make-array (model-size (%check-argument model 'model 'model)))))
+(defun %given-p (place model)
+  "True if the fact of MODEL at PLACE was given."
+  (let ((given (%model-given model)))
+    (if (integerp given) (< place given) (values (gethash place given)))))
+
+(defun %map-rows (function model &key replaced)
+  "Call FUNCTION on the relation and the row of each fact of MODEL, in the order found, and with
+REPLACED also on the rows that others have taken the place of."
+  (let ((all (make-array (%model-end model))))
     (loop for relation being the hash-values of (%model-relations model)
           for rows = (%relation-rows relation)
           do (dotimes (i (%rows-count rows))
                (let ((row (svref (%rows-data rows) i)))
                  (setf (svref all (%row-place row)) (cons relation row)))))
     (loop for (relation . row) across all
-          do (funcall function (%relation-name relation) (%row-arguments row model)
-                      (and (%model-visible model)
-                           (%constant (%row-tag row) (%model-tags model)))))))
+          do (when (or replaced (not (%replaced-p row)))
+               (funcall (the function function) relation row)))))
+
+(defun map-facts (function model)
+  "Call FUNCTION on each fact of MODEL: on the name of its relation, a fresh list of its
+arguments, and its tag, which is NIL if the model has no tags. The order is that in which they
+were found. Return NIL."
+  (%check-argument function 'function 'function)
+  (%check-argument model 'model 'model)
+  (%map-rows (lambda (relation row)
+               (funcall function (%relation-name relation) (%row-arguments row model)
+                        (and (%model-visible model)
+                             (%constant (%row-tag row) (%model-tags model)))))
+             model))

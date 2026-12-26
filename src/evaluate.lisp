@@ -19,11 +19,11 @@
     (dolist (element (rule-body rule))
       (mapc #'intern-in (%atoms-in element)))))
 
-(defun %compile-rule (rule model &key new)
+(defun %compile-rule (rule model &key new candidates)
   "A function of the places OLD and END that applies RULE to the facts of MODEL, and adds what
-follows. NEW is as for %COMPILE-BODY."
+follows. NEW and CANDIDATES are as for %COMPILE-BODY."
   (let* ((search (%make-search model *counter* (rule-scope rule)))
-         (makers (%compile-body (rule-body rule) search :new new))
+         (makers (%compile-body (rule-body rule) search :new new :candidates candidates))
          (head (rule-head rule))
          (relation (%relation-of head model))
          (places (map 'simple-vector (lambda (a) (%argument-register a search))
@@ -55,11 +55,11 @@ follows. NEW is as for %COMPILE-BODY."
 of them to all the facts of MODEL in each round. This is slow and plain, and the reference for
 the other strategy."
   (let ((functions (mapcar (lambda (rule) (%compile-rule rule model)) rules)))
-    (loop for end = (model-size model)
+    (loop for end = (%model-end model)
           do (%check-rounds model max-rounds)
              (%start-round model)
              (dolist (function functions) (funcall (the function function) 0 end))
-          until (= end (model-size model)))))
+          until (= end (%model-end model)))))
 
 (defstruct (%later-rule (:constructor %make-later-rule (rule position relation))
                         (:copier nil) (:predicate nil))
@@ -70,14 +70,15 @@ the other strategy."
   ;; Compiled when first needed.
   (function nil :type (or null function)))
 
-(defun %later-rules (rules model)
-  "A list of a %LATER-RULE for each atom of each of RULES about a relation that RULES add to."
+(defun %later-rules (rules model &key every)
+  "A list of a %LATER-RULE for each atom of each of RULES about a relation that RULES add to, or
+for EVERY atom."
   (let ((growing (mapcar (lambda (rule) (%relation-of (rule-head rule) model)) rules)))
     (loop for rule in rules
           append (loop for atom in (%positive-atoms (rule-body rule))
                        for position from 0
                        for relation = (%relation-of atom model)
-                       when (member relation growing)
+                       when (or every (member relation growing))
                          collect (%make-later-rule rule position relation)))))
 
 (defun %apply-later-rule (later model old end)
@@ -91,18 +92,24 @@ the other strategy."
                                         :new (%later-rule-position later))))
                old end))))
 
+(defun %evaluate-from (old functions later model max-rounds)
+  "Add to MODEL what FUNCTIONS, made by %COMPILE-RULE, find in one round, and what LATER, a list
+of %LATER-RULEs, finds in that and the following rounds. The facts from the place OLD on count
+as new in the first."
+  (loop for end = (%model-end model)
+        do (%check-rounds model max-rounds)
+           (%start-round model)
+           (dolist (function functions) (funcall (the function function) old end))
+           (dolist (rule later) (%apply-later-rule rule model old end))
+           (setf old end functions '())
+        while (< end (%model-end model))))
+
 (defun %evaluate-semi-naively (rules model max-rounds)
   "Add to MODEL all that follows by RULES, those of one stratum. Apply them to all the facts of
 MODEL once, and from then on only to matches that have a fact of the last round in them."
-  (let ((later (%later-rules rules model)) (old 0) (end (model-size model)))
-    (%check-rounds model max-rounds)
-    (%start-round model)
-    (dolist (rule rules) (funcall (the function (%compile-rule rule model)) old end))
-    (loop while (< end (model-size model))
-          do (setf old end end (model-size model))
-             (%check-rounds model max-rounds)
-             (%start-round model)
-             (dolist (rule later) (%apply-later-rule rule model old end)))))
+  (%evaluate-from (%model-end model)
+                  (loop for rule in rules collect (%compile-rule rule model))
+                  (%later-rules rules model) model max-rounds))
 
 (defun %fact-atom (fact)
   "Two values: the atom that FACT, a list, a DATALOG-ATOM or a RULE without a body, says, and its
@@ -117,14 +124,27 @@ tag."
 (defun %add-fact-from (fact model)
   "Add to MODEL what FACT, as for %FACT-ATOM, says."
   (multiple-value-bind (atom tag) (%fact-atom fact)
+    (when (%lattice-of atom (program-lattices (model-program model)))
+      (push atom (%model-joined model)))
     (%add-given-fact tag (atom-relation atom) (atom-arguments atom) model)))
 
-(defun %check-tags (rules visible combine scope-tag)
-  "Signal an ARGUMENT-ERROR unless VISIBLE and COMBINE are both functions, or both NIL and none
-of RULES has a tag or a scope, which would mean nothing. SCOPE-TAG must be a function too if
-there are tags and one of RULES has a negation or an aggregate."
+(defun %check-lattice-limits (program &rest limits)
+  "Signal UNBOUNDED-LATTICE if PROGRAM has a lattice whose values might be raised for ever and
+none of LIMITS, those that the caller gave, is a limit."
+  (when (every #'null limits)
+    (loop for (relation nil lattice) in (program-lattices program)
+          do (unless (lattice-finite-height-p lattice)
+               (error 'unbounded-lattice :relation relation)))))
+
+(defun %check-tags (rules lattices visible combine scope-tag)
+  "Signal an ARGUMENT-ERROR unless VISIBLE and COMBINE are both functions and there are no
+LATTICES, or both are NIL and none of RULES has a tag or a scope, which would mean nothing.
+SCOPE-TAG must be a function too if there are tags and one of RULES has a negation or an
+aggregate."
   (when (or visible combine scope-tag
             (some (lambda (r) (and (typep r 'rule) (or (rule-tag r) (rule-scope r)))) rules))
+    ;; What one value for each key would mean where not every rule sees every fact isn't clear.
+    (%check-argument lattices 'null 'lattices)
     (%check-argument visible 'function 'tag-visible-p)
     (%check-argument combine 'function 'combine-tags)
     (when (or scope-tag
@@ -138,7 +158,7 @@ there are tags and one of RULES has a negation or an aggregate."
     (dolist (fact facts) (%add-fact-from fact model))
     (dolist (rule (program-rules program))
       (if (rule-body rule) (%intern-constants rule model) (%add-fact-from rule model)))
-    (setf (%model-given model) (model-size model))
+    (setf (%model-given model) (%model-end model))
     (dolist (rules (%program-strata program))
       (if (eq (model-strategy model) :naive)
           (%evaluate-naively rules model max-rounds)
@@ -147,8 +167,9 @@ there are tags and one of RULES has a negation or an aggregate."
     model))
 
 (defun evaluate (program facts &key (strategy :semi-naive) tag-visible-p combine-tags scope-tag
-                                 counter (max-steps 100000000) (max-facts 1000000)
-                                 (max-rounds 1000000) max-seconds)
+                                 counter (max-steps 100000000 max-steps-p)
+                                 (max-facts 1000000) (max-rounds 1000000 max-rounds-p)
+                                 max-seconds)
   "The MODEL of PROGRAM and FACTS: all that follows from them. FACTS is a list of lists of a
 relation and constants, of DATALOG-ATOMs without variables, or of RULEs without a body, which
 may have a tag. STRATEGY is :SEMI-NAIVE, or :NAIVE, which finds the same facts and takes more
@@ -158,13 +179,16 @@ what follows has the tag that the second makes of two tags, first that of the ru
 the fact for its first atom, and then the result and that of the next. If a rule has a negation
 or an aggregate, SCOPE-TAG must be a function that gives, for the scope of a rule, a tag for all
 that it sees, and that is combined at the end. COUNTER is a STEP-COUNTER or NIL. Each limit is a
-number or NIL for none, and LIMIT-EXCEEDED is signaled when one is passed."
+number or NIL for none, and LIMIT-EXCEEDED is signaled when one is passed. If PROGRAM has a
+lattice that isn't said to have finite height, one on steps, rounds or seconds must be given."
   (%check-argument program 'program 'program)
+  (%check-lattice-limits program (and max-steps-p max-steps) (and max-rounds-p max-rounds)
+                         max-seconds)
   (%check-argument strategy '(member :semi-naive :naive) 'strategy)
   (%check-argument max-facts '(or null (integer 0)) 'max-facts)
   (%check-argument max-rounds '(or null (integer 0)) 'max-rounds)
   (%check-tags (append (program-rules program) (%check-list facts 'facts))
-               tag-visible-p combine-tags scope-tag)
+               (program-lattices program) tag-visible-p combine-tags scope-tag)
   (let ((model (make-instance 'model :program program :strategy strategy :max-facts max-facts
                                      :visible tag-visible-p :combine combine-tags
                                      :scope-tag scope-tag)))
