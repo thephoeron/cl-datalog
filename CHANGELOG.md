@@ -4,6 +4,14 @@ All notable changes to cl-datalog are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-26
+
+### Added
+
+- `ask`, which answers one question without finding all that follows, by magic sets.
+- `explain`, which says why a fact is in a model, as an object of the new class `proof`, and the
+  condition `unexplained-fact`, for when a function in a rule has changed its mind.
+
 ## [0.2.0] - 2026-12-26
 
 Full Datalog: rules can look at what isn't there, compute values, and count and add up.
