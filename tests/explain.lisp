@@ -9,10 +9,12 @@
 
 ;;; A checker of proofs, that uses the second evaluator and the exported readers alone
 
-(defun proof-errors (proof given facts &key (rule-key #'identity) (sees (constantly t)))
+(defun proof-errors (proof given facts &key (rule-key #'identity) (sees (constantly t))
+                                         (operators *comparisons*))
   "What is wrong in PROOF, as a list of strings. GIVEN is a list of the facts given, and FACTS of
 all those of the model, each with its tag in front if there are tags. RULE-KEY gives a tag from
-a rule and those of the premises, and SEES says whether a rule sees a fact with a tag."
+a rule and those of the premises, and SEES says whether a rule sees a fact with a tag. OPERATORS
+are those of the rules."
   (let ((errors '()) (checked '()))
     (labels ((fail (control &rest arguments)
                (push (apply #'format nil control arguments) errors))
@@ -26,7 +28,19 @@ a rule and those of the premises, and SEES says whether a rule sees a fact with 
                (cond ((member proof above) (fail "~A rests on itself" proof))
                      ((member proof checked))
                      (t (push proof checked)
-                        (if (proof-rule proof) (check-step proof above) (check-given proof)))))
+                        (typecase (proof-rule proof)
+                          (null (check-given proof))
+                          (lattice (check-join proof above))
+                          (t (check-step proof above))))))
+             (check-join (proof above)
+               (let ((premises (mapcar #'proof-fact (proof-premises proof))) (fact (proof-fact proof)))
+                 (unless (and (= 2 (length premises))
+                              (every (lambda (p) (equal (butlast p) (butlast fact))) premises)
+                              (equal (first (last fact))
+                                     (apply (lattice-join (proof-rule proof))
+                                            (loop for p in premises collect (first (last p))))))
+                   (fail "~A isn't the join of its premises" proof))
+                 (dolist (premise (proof-premises proof)) (check premise (cons proof above)))))
              (check-given (proof)
                (unless (member (cons (proof-tag proof) (proof-fact proof)) given :test #'equal)
                  (fail "~A wasn't given" proof))
@@ -46,7 +60,7 @@ a rule and those of the premises, and SEES says whether a rule sees a fact with 
                  (unless (equal (mapcar #'proof-fact premises)
                                 (loop for atom in atoms collect (instance atom bindings)))
                    (fail "the premises of ~A aren't the atoms of ~A" proof rule))
-                 (unless (all-matches (others-of body) seen *comparisons* (list bindings))
+                 (unless (all-matches (others-of body) seen operators (list bindings))
                    (fail "a test of ~A fails for ~A" rule proof))
                  (unless (= (length bindings)
                             (length (remove-duplicates (mapcar #'car bindings) :test #'equal)))

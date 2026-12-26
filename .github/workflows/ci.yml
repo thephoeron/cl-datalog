@@ -47,6 +47,14 @@ jobs:
           repository: thephoeron/cl-falsify
           path: cl-falsify
 
+      # The system cl-datalog/lattices needs hyperlattices 2.0.0 or later, which the
+      # current Quicklisp dist may not have.
+      - name: Check out hyperlattices
+        uses: actions/checkout@v4
+        with:
+          repository: thephoeron/hyperlattices
+          path: hyperlattices
+
       - name: Install ${{ matrix.lisp }}
         timeout-minutes: 10
         working-directory: ${{ runner.temp }}
@@ -60,7 +68,7 @@ jobs:
           run-lisp .github/ci/install-quicklisp.lisp 2>&1 | tee quicklisp.log
           grep -qx 'QUICKLISP-INSTALLED' quicklisp.log
           mkdir -p ~/quicklisp/local-projects
-          mv cl-falsify ~/quicklisp/local-projects/
+          mv cl-falsify hyperlattices ~/quicklisp/local-projects/
 
       - name: Run the tests
         timeout-minutes: 20

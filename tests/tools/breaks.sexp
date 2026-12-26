@@ -56,9 +56,8 @@
   "src/rules" "((atom (cdr fast)) (return nil))" "((atom (cdr fast)) (return t))"
   "malformed-rules")
  ("COMBINE-PROGRAMS puts the rules in the other order"
-  "src/rules" "(make-program (loop for program in programs
-                      append" "(make-program (loop for program in (reverse programs)
-                      append"
+  "src/rules" "(make-program (loop for program in programs append"
+  "(make-program (loop for program in (reverse programs) append"
   "combined-programs")
  ;; Lists
  ("an unknown operator is looked up in Common Lisp"
@@ -80,8 +79,7 @@
   "malformed-rules")
  ;; The macro
  ("the macro doesn't look for strata"
-  "src/cl-datalog" "    (make-program checked)
-" ""
+  "src/cl-datalog" "(make-program checked :lattices (loop" "(progn (loop"
   "what-the-macro-refuses")
  ("the macro takes a quoted symbol for a variable"
   "src/cl-datalog" "(and (consp form) (not (eq (first form) 'quote)))" "(consp form)"
@@ -110,7 +108,7 @@
   "(when (and call-limit (> (- steps start) (1+ call-limit)))"
   "limits-hold-exactly")
  ("a limit on facts stops one fact early"
-  "src/model" "(when (and limit (>= place limit))" "(when (and limit (>= (1+ place) limit))"
+  "src/model" "(when (>= size limit) (%limit-exceeded" "(when (>= (1+ size) limit) (%limit-exceeded"
   "limits-hold-exactly")
  ("the clock is never looked at"
   "src/model" "(when (> spent seconds)" "(when (> spent (+ 1000 seconds))"
@@ -130,7 +128,7 @@
   "src/matching" "(when (%agree-p row again registers same)" "(when t"
   "models-are-all-that-follows")
  ("an older atom also sees the facts of the last round"
-  "src/matching" "(if (eq range :old) (%search-old search) (%search-end search))" "(%search-end search)"
+  "src/matching" "(:old (%search-old search))" "(:old (%search-end search))"
   "no-match-is-found-twice")
  ("the atom for new facts sees the old ones too"
   "src/matching" "(if (eq range :new)
@@ -146,8 +144,8 @@
   "do (when (and (%agree-p row tested registers wanted) (progn (%step counter) t))"
   "steps-of-naive-evaluation")
  ("naive evaluation picks the order of the atoms itself"
-  "src/matching" "(if naive (first atoms) (%best-atom atoms (%search-bound search)))"
-  "(%best-atom atoms (%search-bound search))"
+  "src/matching" "(if naive (first atoms) (%best-atom atoms (%search-bound search) size))"
+  "(%best-atom atoms (%search-bound search) size)"
   "steps-of-naive-evaluation")
  ("a guard of one variable is taken to pass"
   "src/matching" "(lambda () (when (funcall caller) (funcall next)))"
@@ -163,17 +161,19 @@
   "errors-of-guards-come-through")
  ;; Evaluation
  ("semi-naive evaluation looks for new facts of the first atom alone"
-  "src/evaluate" "when (member relation growing)" "when (and (zerop position) (member relation growing))"
+  "src/evaluate" "when (or every (member relation growing))"
+  "when (and (zerop position) (or every (member relation growing)))"
   "strategies-agree" "closures-with-known-sizes")
  ("semi-naive evaluation stops after the second round"
-  "src/evaluate" "(loop while (< end (model-size model))" "(loop while (and (< end (model-size model)) (< (model-rounds model) 2))"
+  "src/evaluate" "while (< end (%model-end model))" "while (and (< end (%model-end model)) (< (model-rounds model) 2))"
   "closures-with-known-sizes")
  ("a rule whose last new fact is its only one is passed over"
   "src/evaluate" "(>= (%row-place (svref (%rows-data rows) (1- (%rows-count rows)))) old)"
   "(> (%row-place (svref (%rows-data rows) (1- (%rows-count rows)))) old)"
   "strategies-agree" "closures-with-known-sizes")
  ("naive evaluation applies the first rule alone"
-  "src/evaluate" "(dolist (function functions) (funcall" "(dolist (function (list (first functions))) (funcall"
+  "src/evaluate" "(dolist (function functions) (funcall (the function function) 0 end))"
+  "(funcall (the function (first functions)) 0 end)"
   "strategies-agree")
  ("a limit on rounds lets one more through"
   "src/evaluate" "(when (and limit (>= (model-rounds model) limit))" "(when (and limit (> (model-rounds model) limit))"
@@ -183,7 +183,7 @@
   "arguments-of-evaluate")
  ;; Tags
  ("a body sees every fact, whatever it trusts"
-  "src/matching" "when (or (not tagged) (%visible-p (%row-tag row) search))" "when t"
+  "src/matching" "when (and (or (not tagged) (%visible-p (%row-tag row) search))" "when (and t"
   "untrusted-facts-change-nothing" "tagged-models-are-all-that-follows" "a-worked-example-of-tags")
  ("what a body trusts is looked at after the match, so that its variables have changed"
   "src/matching" "(when (%agree-p row again registers same)
@@ -192,10 +192,11 @@
                                           (when (and tagged position)"
   "samples-of-scopes")
  ("untrusted facts take steps"
-  "src/matching" "when (or (not tagged) (%visible-p (%row-tag row) search))
+  "src/matching" "when (and (or (not tagged) (%visible-p (%row-tag row) search))
+                                           (not (and lattice (%replaced-p row))))
                                    do (%step counter)"
   "when (progn (%step counter) (or (not tagged) (%visible-p (%row-tag row) search)))
-                                   do (progn)"
+                                   do (progn lattice)"
   "samples-of-scopes")
  ("the answer for one tag is taken for another"
   "src/matching" "(and (< tag (length visible)) (svref visible tag))"
@@ -230,13 +231,12 @@
   "src/answers" "(nreverse found)" "found"
   "answers-agree-with-the-checker")
  ("a question adds a relation to the model"
-  "src/matching" "(if (%search-question search)
-        (let" "(if nil
-        (let"
+  "src/matching" "((not (%search-question search)) (%relation-of atom model))"
+  "(t (%relation-of atom model))"
   "answers-agree-with-the-checker" "matches-agree-with-the-checker" "questions-leave-the-model-alone")
  ("a question sees all but the last fact"
-  "src/matching" "(%search-end search) (model-size model)))
-  search)" "(%search-end search) (max 0 (1- (model-size model)))))
+  "src/matching" "(%search-end search) (%model-end model)))
+  search)" "(%search-end search) (max 0 (1- (%model-end model)))))
   search)"
   "answers-agree-with-the-checker")
  ;; Steps
@@ -403,7 +403,7 @@
  ;; Explaining
  ("a fact is explained by facts found after it"
   "src/explain" "(setf row new-row (%search-end search) (%row-place row))"
-  "(setf row new-row (%search-end search) (model-size model))"
+  "(setf row new-row (%search-end search) (%model-end model))"
   "every-fact-has-a-proof")
  ("a proof ignores the tag of what follows"
   "src/explain" "(= (%row-tag row) (%combined-tag tag scope-tag search))"
@@ -417,7 +417,7 @@
   "always (or t compare)"
   "every-fact-has-a-proof")
  ("a fact given is explained by a rule"
-  "src/explain" "(if (< (%row-place row) (%model-given model))" "(if (< (%row-place row) 0)"
+  "src/explain" "(if (%given-p (%row-place row) model)" "(if (< (%row-place row) 0)"
   "every-fact-has-a-proof")
  ("a fact that its asker doesn't trust is explained"
   "src/explain" "(or (not (%model-visible model)) (%visible-p tag search))" "t"
@@ -426,10 +426,126 @@
   "src/explain" "(< (%row-place row) (%row-place first))" "(> (%row-place row) (%row-place first))"
   "the-first-of-several-facts")
  ("a proof is made anew for each use"
-  "src/explain" "(gethash (%row-place r) proofs)" "(let ((p (gethash (%row-place r) proofs)))
+  "src/explain" "(loop for row in rows collect (gethash (%row-place row) proofs))"
+  "(loop for row in rows collect (let ((p (gethash (%row-place row) proofs)))
                                                              (make-instance 'proof :fact (proof-fact p) :tag (proof-tag p) :rule (proof-rule p)
-                                                                                   :bindings (proof-bindings p) :premises (proof-premises p)))"
+                                                                                   :bindings (proof-bindings p) :premises (proof-premises p))))"
   "explaining-changes-nothing")
  ("a combination of tags that isn't known goes into the finished model"
   "src/model" "(finished -1)" "((and finished nil) -1)"
-  "explaining-changes-no-tags"))
+  "explaining-changes-no-tags")
+ ;; Updates
+ ("what rested on a fact that went stays"
+  "src/update" "(%later-rules by-others beside :every t)" "'()"
+  "updates-agree-with-evaluation")
+ ("what still follows from others isn't found again"
+  "src/update" "else if gone" "else if (and nil gone)"
+  "updates-agree-with-evaluation" "updates-by-hand")
+ ("what a rule gave that looks at what isn't there stays"
+  "src/update" "(when (%whole-p rule changed lattices) (push (with-body (rule-body rule)) all))" ""
+  "updates-with-every-element" "updates-in-chains-of-negations")
+ ("a rule that looks at what isn't there isn't tried everywhere"
+  "src/update" "if (%whole-p rule changed lattices) collect" "if (and nil (%whole-p rule changed lattices)) collect"
+  "updates-with-every-element" "updates-in-chains-of-negations")
+ ("a relation that depends on a changed one isn't taken to change"
+  "src/update" "(when (= before (hash-table-count changed)) (return changed))"
+  "(when (<= 0 before) (return changed))"
+  "updates-with-every-element" "updates-in-chains-of-negations")
+ ("a fact that is given and goes as something that follows is lost"
+  "src/update" "(and gone (not stays) (gethash" "(and gone (gethash"
+  "updates-agree-with-evaluation" "updates-with-every-element")
+ ("a fact of the program can be removed"
+  "src/update" "(%places-of (append (others add) (others own)) model)" "(%places-of (others add) model)"
+  "updates-by-hand")
+ ("a fact that is added isn't known to be given"
+  "src/update" "(when row (setf (gethash (%row-place row) given) t))" "row"
+  "updates-by-hand" "facts-of-updated-models-have-proofs")
+ ("an update changes the constants of the old model"
+  "src/update" ":constants (%copy-constants (%model-constants model))" ":constants (%model-constants model)"
+  "an-update-leaves-the-old-model-alone")
+ ("an update makes indexes in the old model"
+  "src/update" "(%relation-for-reading relation)" "relation"
+  "an-update-leaves-the-old-model-alone")
+ ("the facts looked for again have their old tag looked at"
+  "src/matching" "(and (%model-visible (%search-model search)) (not (eq range :elsewhere)))"
+  "(and (%model-visible (%search-model search)) t)"
+  "updates-with-tags")
+ ("the facts looked for again are cut off by their place"
+  "src/matching" "(:elsewhere most-positive-fixnum)" "(:elsewhere (%search-end search))"
+  "updates-agree-with-evaluation")
+ ("an update forgets the rounds of its first part"
+  "src/update" ":rounds (model-rounds beside)" ":rounds 0"
+  "what-update-refuses")
+ ;; Lattices
+ ("the last value counts, not the join"
+  "src/model" "(funcall (the function (lattice-join (%relation-lattice relation)))
+                                      (%constant (svref old (+ +first-argument+ last)) constants)
+                                      (%constant value constants))"
+  "(%constant value constants)"
+  "models-with-lattices" "shortest-ways")
+ ("a value that was replaced is still seen"
+  "src/matching" "(not (and lattice (%replaced-p row)))" "(or t lattice)"
+  "models-with-lattices")
+ ("a negation sees values that were replaced"
+  "src/matching" "(if (and row (not (%replaced-p row)))" "(if row"
+  "models-with-lattices")
+ ("a replaced value counts as a fact"
+  "src/model" "(incf (%model-replaced model)))
+          (setf (gethash key" ")
+          (setf (gethash key"
+  "models-with-lattices" "sizes-with-lattices")
+ ("a value that isn't final is used as an argument"
+  "src/lattice" "(zerop (%count-uses variable head-atoms))" "(or t (zerop (%count-uses variable head-atoms)))"
+  "values-that-must-be-final")
+ ("a value that isn't final is compared with a constant"
+  "src/lattice" "(every (lambda (atom) (typep (%value-argument atom) 'logic-variable)) atoms)" "t"
+  "values-that-must-be-final")
+ ("a value that isn't final is compared with another"
+  "src/lattice" "(= 1 (+ (%count-uses" "(<= 1 (+ (%count-uses"
+  "values-that-must-be-final")
+ ("a value that isn't final is looked for among what isn't there"
+  "src/lattice" "(negation (plusp (%count-uses variable (list (negation-atom e)))))" "(negation nil)"
+  "values-that-must-be-final")
+ ("a value that isn't final is counted"
+  "src/lattice" "(aggregate (member variable" "(null (member variable"
+  "values-that-must-be-final")
+ ("what is computed from a value that isn't final counts as final"
+  "src/lattice" "(unless more (return growing))" "(when (listp more) (return growing))"
+  "values-that-must-be-final")
+ ("a lattice whose values may rise for ever needs no limit"
+  "src/evaluate" "(unless (lattice-finite-height-p lattice)" "(unless (or t (lattice-finite-height-p lattice))"
+  "values-that-rise-for-ever")
+ ("a lattice is taken where there are tags"
+  "src/evaluate" "(%check-argument lattices 'null 'lattices)" "lattices"
+  "lattices-without-tags")
+ ("two lattices for one relation are taken"
+  "src/lattice" "(when other (%check-argument" "(when (and nil other) (%check-argument"
+  "lattices-of-programs")
+ ("the version of a relation made for a question has no lattice"
+  "src/ask" "when item collect (list (car names) arity (third item))"
+  "when (and nil item) collect (list (car names) arity (third item))"
+  "questions-with-lattices")
+ ("a value known in a question is taken for final"
+  "src/ask" "(not (eql i value))" "(or t (eql i value))"
+  "questions-with-lattices")
+ ("a proof looks only at values that are final"
+  "src/explain" "(null (intersection complete (%positive-atoms (rule-body rule))))" "(and nil complete)"
+  "proofs-with-lattices")
+ ("a proof takes a value for that of one rule"
+  "src/explain" "(if (or (null origin) (eql (cdr origin) (svref row last)))" "(if (or t (null origin))"
+  "proofs-with-lattices" "a-value-joined-in-steps")
+ ("an update keeps the values of a relation that changes"
+  "src/update" "(if (%relation-lattice relation)
+                     (gethash (list name arity) changed)"
+  "(if (%relation-lattice relation)
+                     (and nil (gethash (list name arity) changed))"
+  "updates-with-lattices")
+ ("an update forgets what a relation with a lattice was given"
+  "src/update" "(push atom (%model-joined new))" "atom"
+  "updates-with-lattices")
+ ("an update forgets where a value came from"
+  "src/update" "(when (%relation-lattice relation) (%copy-origin row relation copy copies))" ""
+  "proofs-of-values-after-an-update")
+ ("a lattice whose join may be a set is taken"
+  "src/lattices" "(unless (typep structure 'hyperlattices:lattice)" "(unless structure"
+  "lattices-from-hyperlattices"))

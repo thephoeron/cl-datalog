@@ -18,15 +18,19 @@
 ;;;;
 ;;;; An example is a form in a ```lisp block, here or in README.md. The comment after
 ;;;; it is what it gives: ";; => VALUE", or ";; signals TYPE". A form with no such
-;;;; comment is only run. The blocks of one page run in order, in one package.
+;;;; comment is only run. The blocks of one page run in order, in one package. The system
+;;;; cl-datalog/lattices counts as part of the library.
 
 (load (merge-pathnames "quicklisp/setup.lisp" (user-homedir-pathname)))
 (require :sb-introspect)
 (push (uiop:getcwd) asdf:*central-registry*)
-(asdf:load-system "cl-datalog")
+(asdf:load-system "cl-datalog/lattices")
 
 (defpackage #:cl-datalog-check-docs (:use #:cl))
 (in-package #:cl-datalog-check-docs)
+
+(defparameter *packages* (list '#:cl-datalog '#:cl-datalog/lattices)
+  "The packages whose exported symbols need an entry.")
 
 (defvar *problems* 0 "How many problems were found.")
 
@@ -47,10 +51,10 @@
 
 (defun exported (name)
   "The exported symbol that NAME, in lower case, names, or NIL."
-  (multiple-value-bind (symbol status)
-      (find-symbol (string-upcase (string-trim "`* " (substitute #\Space #\\ name)))
-                   '#:cl-datalog)
-    (and (eq status :external) symbol)))
+  (dolist (package *packages*)
+    (multiple-value-bind (symbol status)
+        (find-symbol (string-upcase (string-trim "`* " (substitute #\Space #\\ name))) package)
+      (when (eq status :external) (return symbol)))))
 
 ;;; Entries
 
@@ -156,9 +160,10 @@ conditions, a function of one argument whose name starts with that of an exporte
                                      (problem "~A: ~A has the syntax ~(~S~), and takes ~(~S~)"
                                               (file-namestring file) name (rest call)
                                               actual)))))))))))
-    (do-external-symbols (symbol '#:cl-datalog)
-      (unless (member symbol documented)
-        (problem "~(~A~) has no entry" symbol)))
+    (dolist (package *packages*)
+      (do-external-symbols (symbol package)
+        (unless (member symbol documented)
+          (problem "~(~A~) has no entry" symbol))))
     (format t "~&~D exported symbols have an entry.~%" (length documented))))
 
 ;;; Examples
