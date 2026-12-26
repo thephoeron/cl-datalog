@@ -7,14 +7,16 @@ changes, so any number of threads may read it, and evaluate other things, at onc
 ### evaluate
 
 **Kind:** function. **Syntax:** `(evaluate program facts &key (strategy :semi-naive)
-tag-visible-p combine-tags counter (max-steps 100000000) (max-facts 1000000) (max-rounds 1000000) max-seconds)`
+tag-visible-p combine-tags scope-tag counter (max-steps 100000000) (max-facts 1000000)
+(max-rounds 1000000) max-seconds)`
 
 `program` is a [program](rules.md#program-program-rules). `facts` is a list of facts, each a
 list like `(parent "Ada" "Ben")`, a `datalog-atom` without variables, or a `rule` without a
 body, which can have a tag. They are added to those in the program.
 
-**Strategies.** An evaluation goes in rounds. In each, the rules see the facts known when it
-began, and it ends with a round that finds nothing new.
+**Strategies.** The [strata](rules.md#negation) of a program are evaluated one after another. A
+program without negations and aggregates has one. Each goes in rounds. In a round, the rules see
+the facts known when it began, and the stratum ends with a round that finds nothing new.
 
 - `:semi-naive` looks in each round only for matches that have a fact of the round before in
   them, and finds facts by their known arguments in hash tables.
@@ -30,7 +32,7 @@ it signals `limit-exceeded`, so a model is always complete.
 
 | Limit | What it counts |
 | --- | --- |
-| `max-steps` | Facts compared with an atom, whether they match or not |
+| `max-steps` | Facts compared with an atom, whether they match or not, those in negations and aggregates included |
 | `max-facts` | Facts in the model, those given included |
 | `max-rounds` | Rounds, the last one, which finds nothing, included |
 | `max-seconds` | Seconds of real time, a real number |
@@ -39,19 +41,22 @@ The first three depend on the program, the facts and the strategy alone, never o
 machine. The time is looked at once a round and every 4096 steps, so an evaluation may take
 a little longer than its limit, and a slow test can take as long as it likes.
 
-A program without computed values always ends by itself.
+A program without computed values and aggregates that count always ends by itself. One with a
+[`:let`](rules.md#computed-values) may need a limit to end, and has one unless you take all of
+them away.
 
 `counter` is a [step counter](#step-counter-make-step-counter-step-counter-steps) that this
 call shares with others, or `nil`. `max-steps` counts the steps of this call alone.
 
-**Tests.** A guard is called once every atom of the body has matched. An error in one ends the
-evaluation and comes through as it is; it is never taken for "no match".
+**Tests.** A test or a computation is called once every atom of the body has matched, and the
+elements [before it](rules.md#the-language). An error in one ends the evaluation and comes
+through as it is; it is never taken for "no match".
 
-`tag-visible-p` and `combine-tags` are described under
+`tag-visible-p`, `combine-tags` and `scope-tag` are described under
 [Tags](#tags-facts-that-remember-where-they-came-from).
 
 **Signals:** `limit-exceeded`; `malformed-rule` or `no-term-key` for a wrong fact;
-`argument-error`.
+`no-term-key` for a computed value that can't be a constant; `argument-error`.
 
 ```lisp
 (use-package '#:cl-datalog)
@@ -107,9 +112,17 @@ trusted, or anything else that can be worked out from the facts it follows from.
   the rule, combined with that of the fact for its first atom, the result with that of the
   next, and so on, in the order in which the atoms were written.
 
-Both must give the same result each time for the same arguments, and the result of `combine-tags`
-must be something that can be a [constant](rules.md#values). The library calls each once for the
-same arguments where it can, and remembers what it gave.
+A program with a negation or an aggregate needs a third one, and is an `argument-error`
+without it:
+
+- `scope-tag` is called with the scope of a rule and gives the tag of everything that such a
+  rule sees. What follows from a rule with a negation or an aggregate has that tag combined
+  into its own, at the end. That something isn't there rests on all that the rule sees, and
+  not on any one fact.
+
+All of them must give the same result each time for the same arguments, and the results of
+`combine-tags` and `scope-tag` must be something that can be a [constant](rules.md#values). The
+library calls each once for the same arguments where it can, and remembers what it gave.
 
 A fact that follows in two ways with two tags is kept twice, once with each. The facts given
 have the tags of the rules they are, or `nil`. A tag or a scope in a program that is evaluated
@@ -143,9 +156,18 @@ rule sees facts that come from those it trusts alone, and what follows comes fro
 The second question trusts nobody but us, and the answer rests on what Ada said.
 
 With tags and scopes like these, **adding facts or rules from a source changes nothing that is
-seen by whoever doesn't trust that source.** That is what the test
-`untrusted-facts-change-nothing` tries to falsify, with random programs. It depends on the two
-functions: what `combine-tags` gives must be visible only to those who see both of its arguments.
+seen by whoever doesn't trust that source.** That is what the tests
+`untrusted-facts-change-nothing` and `untrusted-facts-change-nothing-by-their-absence` try to
+falsify, with random programs. It depends on the functions: what `combine-tags` gives must be
+visible only to those who see both of its arguments, and what `scope-tag` gives only to those who
+see everything that a rule with that scope can see. For sets like these, where the scope is
+itself a set of sources, `scope-tag` is `#'identity`. Otherwise, who trusts us alone would see
+that Ada has *not* objected to something, and learn of it when she does.
+
+One thing doesn't depend on trust. Whether a program has strata is decided for all of its rules
+together, so a stranger's rule can make a program be refused. If you add the rules of strangers
+to your own, make each program in turn and leave out the rules with which it fails, or take no
+negations and aggregates from them.
 
 The sets of three sources are ordered like this. A rule that trusts `{1,2}` sees the tags at or
 below it:

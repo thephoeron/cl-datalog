@@ -20,7 +20,11 @@ What you have to do:
    you accept too: how many rules, how many atoms in one, and how long a string. A body is
    matched by nested calls, one for each atom, so a rule with many thousands of them can
    exhaust the stack.
-5. **Keep their facts apart from yours with tags,** if yours decide anything.
+5. **Keep their facts apart from yours with tags,** if yours decide anything. With negations and
+   aggregates that takes a `scope-tag` too, and a rule of theirs may leave a program without
+   strata: see [Tags](evaluation.md#tags-facts-that-remember-where-they-came-from).
+6. **Expect big numbers.** A rule that multiplies again and again makes numbers of any size, and
+   takes few steps to do it. An operator of yours can refuse them, or add steps for their size.
 
 ## A worked example
 
@@ -106,7 +110,8 @@ visitor is asked to define, which it looks at by itself.
 ## What is promised, and what isn't
 
 - **The same facts** for the same program, facts and strategy, on every Lisp, whatever the order
-  of the rules, the facts and the atoms.
+  of the rules, the facts and the atoms. A sum of floats is the exception: its last digits
+  depend on the order.
 - **The same number of steps** too, for the same order. Under `:naive`, steps are counted by the
   rules of Biscuit's specification. Under `:semi-naive`, how many it takes may change from one
   version to the next.

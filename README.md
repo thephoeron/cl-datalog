@@ -45,12 +45,14 @@ A program is rules, and an evaluation finds all that follows from them and some 
 - Rules are checked when the file is compiled, and `:when` holds any Lisp expression.
 - Rules can also be data. One written by a stranger is never interned, read, evaluated or
   compiled, and every evaluation has limits.
+- Rules can say what isn't there, compute values, and count, add up or compare matches. A
+  program whose negations have no clear meaning is refused when it is made.
 - A constant can be a number, a string, a symbol, a character, bytes, or an object of a class of
   yours.
 - Facts can remember where they came from, so that what one source says never changes what is
   derived for those who don't trust it.
 
-It has no negation, aggregates or computed values yet. They are next, as
+It doesn't explain its answers or update a model yet. That is next, as
 [BUILD-PLAN.md](BUILD-PLAN.md) says. The documentation is in [docs/](docs/index.md), and
 [a guide](docs/guide.md) shows how to evaluate rules written by somebody else.
 

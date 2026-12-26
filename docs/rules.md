@@ -23,14 +23,97 @@ or compiles anything it is given. Don't change the lists that the readers give.
 | `(relation argument...)` | An atom. By itself in a program, a fact |
 | `?x` | A variable: any symbol whose name starts with `?`, but `?` alone |
 | anything else but a list | A constant. It is not evaluated, so `red` is the symbol `red` |
-| `(:when test)` | A test, in a body. It runs once every atom of the body has matched |
+| `(:when test)` | A test, in a body: go on if it is true |
+| `(not atom)` | A negation, in a body: go on if no fact matches the atom |
+| `(:let ?x test)` | A computed value, in a body: `?x` has the value of the test |
+| `(:count ?n element...)` | An aggregate, in a body: `?n` is the number of matches of the elements |
+| `(:sum ?n ?x element...)` | Likewise the sum of `?x` over the matches, or with `:min` or `:max` the least or the greatest |
 
 The name of a relation is a symbol or a string, but not a keyword, `nil`, `not` or a
 variable. Two relations with the same name and different numbers of arguments are
 different relations.
 
-A rule must be **safe**: each variable in its head or in a test must also be in an atom of
-its body. Otherwise nothing says what values it may take.
+A rule must be **safe**: each variable in its head must get a value from its body, from an
+atom, a computed value or an aggregate, and so must each variable that a test, a computed
+value or a negation uses. Otherwise nothing says what values it may take.
+
+**The order in a body.** First the atoms match, in whatever order is fastest. Then the other
+elements get their turn in the order written, but each waits until the variables that it uses
+have values. So `(:let ?z (+ ?y 1)) (:let ?y (* 2 ?x))` works either way round. What a rule
+says doesn't depend on the order, but which tests run does: put `(:when (plusp ?n))` before
+the `:let` that divides by `?n`.
+
+## Negation
+
+`(not (reached ?x))` holds where no fact matches. Each variable in it needs a value from
+elsewhere in the body. What isn't said and doesn't follow is taken to be false, so a negation
+must look at a relation that is complete. The rules are therefore put in **strata**, evaluated
+one after another. A program in which a relation depends on what isn't in itself has no strata
+and is refused with `unstratifiable-program`, when it is made. It might have no meaning, or
+several.
+
+```text
+    stratum 1:   (cut-off ?x) <- (node ?x), (not (reached ?x))
+                      |                          :
+                      | needs                    : needs, complete
+                      v                          v
+    stratum 0:   (node ?x)               (reached ?y) <- (reached ?x), (road ?x ?y)
+```
+
+```lisp
+(use-package '#:cl-datalog)
+
+(answers (evaluate (program (reached "Oslo")
+                            (:- (reached ?y) (reached ?x) (road ?x ?y))
+                            (:- (cut-off ?x) (town ?x) (not (reached ?x))))
+                   '((town "Oslo") (town "Voss") (town "Vik") (road "Oslo" "Voss")))
+         '(cut-off ?x)) ;; => (("Vik"))
+(macroexpand-1 '(program (:- (win ?x) (move ?x ?y) (not (win ?y))))) ;; signals unstratifiable-program
+```
+
+## Computed values
+
+`(:let ?z (+ ?x ?y))` gives `?z` the value of the test. If `?z` has a value already, the two
+are compared, as constants are, and the rule goes on if they are the same. The value must be
+something that can be a [constant](#values).
+
+A program that computes values may go on finding new facts for ever. The limits of `evaluate`
+stop it, and those that you get without asking do too.
+
+## Aggregates
+
+An aggregate looks at every match of its elements, which are like the body of a rule, but for
+aggregates, which it can't hold. A variable in it that something outside of it gives a value
+has that value there, so the matches are those of one **group**. Every other variable in it is
+its own.
+
+```lisp
+(defparameter *staff*
+  (evaluate (program
+              (:- (staff ?d ?n) (dept ?d) (:count ?n (works ?who ?d ?pay)))
+              (:- (total ?d ?s) (dept ?d) (:sum ?s ?pay (works ?who ?d ?pay)))
+              (:- (best ?d ?m) (dept ?d) (:max ?m ?pay (works ?who ?d ?pay))))
+            '((dept "ink") (dept "glue") (works "Ada" "ink" 10) (works "Ben" "ink" 10)
+              (works "Cy" "ink" 25)))
+  "How many work where, and what they earn.")
+
+(answers *staff* '(staff ?d ?n)) ;; => (("ink" 3) ("glue" 0))
+(answers *staff* '(total ?d ?s)) ;; => (("ink" 45) ("glue" 0))
+(answers *staff* '(best ?d ?m)) ;; => (("ink" 25))
+```
+
+- **The group comes from outside.** Without `(dept ?d)`, `?d` would be the aggregate's own, and
+  the result that of all departments together.
+- **A match is one set of values** for all the variables in the aggregate. Ada and Ben earn the
+  same and count twice, because they differ in `?who`.
+- **Of no match**, the number and the sum are 0. There is no least and no greatest, so the rule
+  doesn't go on.
+- **What is added or compared** must be a number, and a real one for `:min` and `:max`, or there
+  is an `argument-error`. Of numbers that are equal, like `1` and `1.0`, a rational counts as
+  less than a float, and a short float as less than a long one, so the result doesn't depend on
+  the order of the facts. A sum of floats can, in its last digits.
+- Like a negation, an aggregate needs its relations complete, and may be the reason that a
+  program is refused.
 
 ## Programs
 
@@ -41,17 +124,17 @@ its body. Otherwise nothing says what values it may take.
 
 The macro gives a program object, which can be held by a variable, a slot or an argument
 like any other. It checks the rules when it is expanded, so a wrong rule is an error of
-the compiler, except on ABCL, which signals it when the compiled file is loaded. The `test` in `(:when test)` is any Lisp expression. It is compiled with
-the code around it, and may use the variables and functions of that code. A symbol in it
-that starts with `?` is a variable of the rule, unless it is quoted.
+the compiler, except on ABCL, which signals it when the compiled file is loaded. The `test`
+of a `:when` or a `:let` is any Lisp expression. It is compiled with the code around it, and
+may use the variables and functions of that code. A symbol in it that starts with `?` is a
+variable of the rule, unless it is quoted.
 
 `program-rules` gives the list of rules, facts included, in the order written.
 
-**Signals:** `malformed-rule`, `unsafe-rule` or `no-term-key`, at expansion.
+**Signals:** `malformed-rule`, `unsafe-rule`, `unstratifiable-program` or `no-term-key`, at
+expansion.
 
 ```lisp
-(use-package '#:cl-datalog)
-
 (defparameter *kinship*
   (program
     (:- (ancestor ?x ?y) (parent ?x ?y))
@@ -69,12 +152,17 @@ that starts with `?` is a variable of the rule, unless it is quoted.
 
 The program of a list of rules.
 
+**Signals:** `unstratifiable-program`, `argument-error`.
+
 ### combine-programs
 
 **Kind:** function. **Syntax:** `(combine-programs &rest programs)`
 
 The program of all the rules of some programs, in order. With it, a program can be spread
 over several files.
+
+**Signals:** `unstratifiable-program`, which programs can be together though none is alone;
+`argument-error`.
 
 ```lisp
 (length (program-rules (combine-programs *kinship* (program (person "Ada"))))) ;; => 4
@@ -92,7 +180,7 @@ symbols or strings, to functions. There are none unless you give some. A test is
 constant, a variable, or a list of an operator and tests, nested up to 100 deep. Every
 argument of an operator is evaluated, in order.
 
-The description of a parsed guard is the test as it was written. `tag` and `scope` are as for
+The description of a parsed guard or computation is the test as it was written. `tag` and `scope` are as for
 `make-rule`.
 
 **Signals:** `malformed-rule`, `unsafe-rule` or `no-term-key`; `argument-error` if
@@ -118,8 +206,8 @@ object, made with `make-logic-variable`.
 **Kind:** class, its constructor and its readers.
 **Syntax:** `(make-rule head body &key tag scope)`
 
-`head` is a `datalog-atom`, and `body` a list of `datalog-atom` and `guard` objects, which
-the readers give back in the same order. With an empty body the rule is a fact.
+`head` is a `datalog-atom`, and `body` a list of objects, each a `datalog-atom`, `guard`,
+`negation`, `computation` or `aggregate`, which the readers give back in the same order. With an empty body the rule is a fact.
 
 `tag` says where the rule or the fact comes from, and is a constant like any other. `scope`
 says what the rule trusts, and can be any object. Both are `nil` unless given, and mean
@@ -162,6 +250,44 @@ A test. `function` is called with the values of `variables`, a list of `logic-va
 objects, in order, and the test passes if it returns true. `description` is anything you
 want to know the guard by later, such as the expression it came from. It is kept and never
 looked at.
+
+### negation, make-negation, negation-atom
+
+**Kind:** class, its constructor and its reader.
+**Syntax:** `(make-negation atom)`
+
+That no fact matches `atom`, a `datalog-atom`. See [Negation](#negation).
+
+### computation, make-computation, computation-variable, computation-function, computation-variables, computation-description
+
+**Kind:** class, its constructor and its readers.
+**Syntax:** `(make-computation variable function variables &key description)`
+
+That `variable`, a `logic-variable`, has the value that `function` returns, called with the
+values of `variables` in order. `description` is as for a guard. See
+[Computed values](#computed-values).
+
+### aggregate, make-aggregate, aggregate-operation, aggregate-variable, aggregate-term, aggregate-body
+
+**Kind:** class, its constructor and its readers.
+**Syntax:** `(make-aggregate operation variable term body)`
+
+That `variable` has the result of `operation` over the matches of `body`, a list like that of
+a rule. `operation` is `:sum`, `:min` or `:max`, of the values of the `logic-variable`
+`term`, or `:count`, and then `term` is `nil`. See [Aggregates](#aggregates).
+
+```lisp
+(let ((x (make-logic-variable "x")) (n (make-logic-variable "n")))
+  (answers (evaluate (make-program
+                      (list (make-rule (make-atom "free" (list n))
+                                       (list (make-aggregate
+                                              :count n nil
+                                              (list (make-atom "seat" (list x))
+                                                    (make-negation
+                                                     (make-atom "taken" (list x)))))))))
+                     '(("seat" 1) ("seat" 2) ("seat" 3) ("taken" 2)))
+           (make-atom "free" (list n)))) ;; => ((2))
+```
 
 ## Values
 

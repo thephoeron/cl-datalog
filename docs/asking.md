@@ -37,15 +37,16 @@ as for [`evaluate`](evaluation.md#evaluate).
 counter (max-steps 100000000) max-seconds)`
 
 Call `function` on the values of `variables` for each match of a whole body. `body` is a list
-like the body of a rule: atoms and tests, as lists or objects. As for
+like the body of a rule, with any [element](rules.md#the-language), as lists or objects. As for
 [`parse-rule`](rules.md#parse-rule), a test in a list can call the functions in `operators`
-alone. `variables` is a list of symbols like `?x`, or of `logic-variable` objects, each in an
-atom of the body. The same values can come more than once, for matches that differ in another
-variable or in a tag.
+alone. `variables` is a list of symbols like `?x`, or of `logic-variable` objects, each of which
+the body gives a value. The same values can come more than once, for matches that differ in
+another variable or in a tag. A computed value needn't be in the model, and isn't added to it.
 
 Returns `nil`. To stop early, leave with a non-local exit, such as `return-from`.
 
-**Signals:** `malformed-rule`, `unsafe-rule`, `argument-error`, `limit-exceeded`.
+**Signals:** `malformed-rule`, `unsafe-rule`, `argument-error`, `limit-exceeded`; `no-term-key`
+for a computed value that can't be a constant.
 
 ```lisp
 (let ((ages '()))

@@ -33,8 +33,17 @@ wrong, and a string that says why.
 **Kind:** condition type and its readers. **Precedence:** `unsafe-rule`,
 `datalog-error`, `error`, `serious-condition`, `condition`, `t`.
 
-A variable in the head of a rule or in a test is in no atom of the body, so nothing gives it
-a value. The readers give the rule and a list of those variables.
+A variable that a rule uses gets no value from its body. The readers give the rule and a list
+of those variables.
+
+### unstratifiable-program, unstratifiable-program-relations
+
+**Kind:** condition type and its reader. **Precedence:** `unstratifiable-program`,
+`datalog-error`, `error`, `serious-condition`, `condition`, `t`.
+
+In a program, a relation depends on what isn't in itself, by way of a negation or an aggregate,
+so the rules have no [strata](rules.md#negation). The reader gives the names of the relations
+of one such loop, where each depends on the next, and the last on the first.
 
 ### no-term-key, no-term-key-object
 
